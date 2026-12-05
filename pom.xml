@@ -118,6 +118,12 @@
             <artifactId>spring-boot-starter-websocket</artifactId>
         </dependency>
 
+        <!-- ЛР 8: авторизация STOMP-сообщений (@EnableWebSocketSecurity), версия из Spring Boot -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-messaging</artifactId>
+        </dependency>
+
         <!-- ЛР 8: STOMP-клиент для браузера как WebJar (/webjars/stomp__stompjs/bundles/stomp.umd.min.js) -->
         <dependency>
             <groupId>org.webjars.npm</groupId>

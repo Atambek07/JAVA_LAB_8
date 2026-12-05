@@ -44,7 +44,7 @@ public class DueSoonNotifier {
         this.clock = clock;
     }
 
-    /** Возвращает число отправленных уведомлений (для журнала и тестов). */
+    /** Возвращает число попыток доставки — читателей с учётной записью (для журнала и тестов). */
     @Scheduled(cron = "${app.notifications.due-soon-cron}")
     public int notifyDueSoon() {
         LocalDate dueOn = LocalDate.now(clock).plusDays(DAYS_BEFORE_DUE);
@@ -61,7 +61,9 @@ public class DueSoonNotifier {
                     new Notification(text, loan.getBook().getIsbn().value(), dueOn));
             sent++;
         }
-        log.info("Напоминания о сроке {}: отправлено {}", dueOn, sent);
+        // брокер доставит только в открытые WebSocket-сессии; офлайн-читатель увидит напоминание
+        // при открытии страницы (PageModelAdvice.dueSoon)
+        log.info("Напоминания о сроке {}: попыток доставки {}", dueOn, sent);
         return sent;
     }
 }

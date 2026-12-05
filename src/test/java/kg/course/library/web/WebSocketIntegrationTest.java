@@ -75,9 +75,13 @@ class WebSocketIntegrationTest {
         browser.login(username, password);
         WebSocketHttpHeaders handshake = new WebSocketHttpHeaders();
         handshake.add(HttpHeaders.COOKIE, browser.cookieHeader());
+        // @EnableWebSocketSecurity: CSRF-токен сессии в кадре CONNECT (браузер берёт его из <meta>)
+        StompHeaders connectHeaders = new StompHeaders();
+        connectHeaders.add("X-CSRF-TOKEN", BrowserSession.csrfFromMeta(browser.get("/books").body()));
 
         StompSession session = stompClient()
-                .connectAsync("ws://localhost:" + port + "/ws", handshake, new StompSessionHandlerAdapter() { })
+                .connectAsync(java.net.URI.create("ws://localhost:" + port + "/ws"), handshake, connectHeaders,
+                        new StompSessionHandlerAdapter() { })
                 .get(5, TimeUnit.SECONDS);
         session.subscribe(destination, new StompFrameHandler() {
             @Override
@@ -156,8 +160,10 @@ class WebSocketIntegrationTest {
         BlockingQueue<Map<String, Object>> otherQueue = new LinkedBlockingQueue<>();
         StompSession ownerSession = connect(owner[0], "Reader2026", "/user/queue/notifications", ownerQueue);
         StompSession otherSession = connect(other[0], "Reader2026", "/user/queue/notifications", otherQueue);
-        jdbc.update("INSERT INTO loans (book_isbn, card_number, issued_on, due_on) VALUES "
-                + "('9785446109606', ?, CURRENT_DATE - 12, CURRENT_DATE + 2)", owner[1]);
+        // срок — по часам JVM, как считает DueSoonNotifier (а не CURRENT_DATE базы)
+        java.time.LocalDate due = java.time.LocalDate.now().plusDays(2);
+        jdbc.update("INSERT INTO loans (book_isbn, card_number, issued_on, due_on) VALUES ('9785446109606', ?, ?, ?)",
+                owner[1], due.minusDays(14), due);
         try {
             assertThat(dueSoonNotifier.notifyDueSoon()).isGreaterThanOrEqualTo(1);
 
@@ -170,6 +176,21 @@ class WebSocketIntegrationTest {
             ownerSession.disconnect();
             otherSession.disconnect();
         }
+    }
+
+    /** /topic/loans — данные всех выдач, читателю подписка запрещена (WebSocketSecurityConfig). */
+    @Test
+    void reader_cannotSubscribeToLoansTopic() throws Exception {
+        RestClient http = RestClient.create("http://localhost:" + port);
+        String[] reader = registerReader(http);
+        BlockingQueue<Map<String, Object>> received = new LinkedBlockingQueue<>();
+        connect(reader[0], "Reader2026", "/topic/loans", received);
+
+        http.post().uri("/api/loans").header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken(http))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"cardNumber\":\"R-00003\",\"isbn\":\"9785446109149\"}")
+                .retrieve().toBodilessEntity();
+        assertThat(received.poll(2, TimeUnit.SECONDS)).isNull();
     }
 
     @Test

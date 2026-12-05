@@ -42,7 +42,9 @@
 <footer th:fragment="footer" class="site-footer">
     Лабораторная работа № 8 · курс Java · Spring Boot, Thymeleaf, HTMX, WebSocket
     <!-- доп. задание: контейнер всплывающих уведомлений; data-notify — подписка на личную очередь читателя -->
-    <div id="toasts" aria-live="polite" sec:authorize="hasRole('READER')" data-notify="true"></div>
+    <div id="toasts" aria-live="polite" sec:authorize="hasRole('READER')" data-notify="true">
+        <div class="toast" role="status" th:each="t : ${dueSoon}" th:text="${t}">Вернуть до …</div>
+    </div>
 </footer>
 </body>
 </html>

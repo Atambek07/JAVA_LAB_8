@@ -354,6 +354,20 @@ class WebPagesIntegrationTest {
         mockMvc.perform(get("/me/loans").with(LIBRARIAN)).andExpect(status().isForbidden());
     }
 
+    /** Доп. задание: читатель, не бывший в сети при рассылке, видит напоминание при открытии страницы. */
+    @Test
+    void reader_seesDueSoonReminderOnPageLoad() throws Exception {
+        jdbc.update("INSERT INTO users (username, password_hash, role, card_number) VALUES ('web-reader', 'x', 'READER', 'R-00001')");
+        java.time.LocalDate due = java.time.LocalDate.now().plusDays(1);
+        jdbc.update("INSERT INTO loans (book_isbn, card_number, issued_on, due_on) VALUES ('9789900000012', 'R-00001', ?, ?)",
+                due.minusDays(14), due);
+
+        mockMvc.perform(get("/books").with(user("web-reader").roles("READER")))
+                .andExpect(content().string(containsString("Вернуть до " + due + ": «Тестовая книга 12»")));
+        mockMvc.perform(get("/books").with(LIBRARIAN))
+                .andExpect(content().string(not(containsString("Вернуть до"))));
+    }
+
     @Test
     void reportsPage_staffOnly() throws Exception {
         mockMvc.perform(get("/reports").with(LIBRARIAN))

@@ -27,6 +27,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtGra
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import javax.crypto.SecretKey;
@@ -100,8 +101,16 @@ public class SecurityConfig {
     @Order(2)
     public SecurityFilterChain webSecurityFilterChain(HttpSecurity http,
                                                       AuthenticationManager authenticationManager) throws Exception {
+        // После входа возвращаем только на обычные страницы: не на фрагменты HTMX, /ws и /loans/table
+        // (иначе после истечения сессии библиотекарь попал бы на голый фрагмент таблицы).
+        HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
+        requestCache.setRequestMatcher(request -> "GET".equals(request.getMethod())
+                && request.getHeader("HX-Request") == null
+                && !request.getRequestURI().endsWith("/ws")
+                && !request.getRequestURI().endsWith("/loans/table"));
         http
                 .authenticationManager(authenticationManager)
+                .requestCache(cache -> cache.requestCache(requestCache))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/login", "/error", "/error/**", "/css/**", "/js/**", "/webjars/**",
                                 "/favicon.ico").permitAll()

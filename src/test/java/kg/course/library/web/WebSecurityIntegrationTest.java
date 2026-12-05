@@ -85,6 +85,16 @@ class WebSecurityIntegrationTest {
         assertThat(missing.body()).contains("Страница не найдена").contains(ADMIN);
     }
 
+    /** После /critique: запрос HTMX без сессии не становится «страницей после входа». */
+    @Test
+    void htmxRequestWithoutSession_notSavedAsTargetAfterLogin() {
+        BrowserSession browser = browser();
+        assertThat(browser.get("/loans/table", "HX-Request", "true").statusCode()).isEqualTo(302);
+
+        HttpResponse<String> login = browser.login(ADMIN, ADMIN_PASSWORD);
+        assertThat(login.headers().firstValue("Location")).hasValueSatisfying(l -> assertThat(l).endsWith("/books"));
+    }
+
     @Test
     void formLogin_wrongPassword_backToLoginWithError() {
         HttpResponse<String> login = browser().login(ADMIN, "Wrong12345");
