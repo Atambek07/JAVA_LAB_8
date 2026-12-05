@@ -63,6 +63,10 @@ class LibraryServiceTest {
     @Mock
     private LoanRepository loanRepository;
 
+    /** ЛР 8: события выдачи/возврата для WebSocket. */
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher events;
+
     @InjectMocks
     private LibraryService service;
 

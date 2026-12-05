@@ -12,6 +12,11 @@
     <title th:text="${title} + ' — Библиотека'">Библиотека</title>
     <link rel="stylesheet" th:href="@{/css/app.css}">
     <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
+    <!-- ЛР 8, задание 7: STOMP-клиент и скрипт страницы — только для вошедших (/ws закрыт для анонимов) -->
+    <th:block sec:authorize="isAuthenticated()">
+        <script th:src="@{/webjars/stomp__stompjs/bundles/stomp.umd.min.js}" defer></script>
+        <script th:src="@{/js/app.js}" defer></script>
+    </th:block>
 </head>
 
 <body>
@@ -36,6 +41,8 @@
 
 <footer th:fragment="footer" class="site-footer">
     Лабораторная работа № 8 · курс Java · Spring Boot, Thymeleaf, HTMX, WebSocket
+    <!-- доп. задание: контейнер всплывающих уведомлений; data-notify — подписка на личную очередь читателя -->
+    <div id="toasts" aria-live="polite" sec:authorize="hasRole('READER')" data-notify="true"></div>
 </footer>
 </body>
 </html>

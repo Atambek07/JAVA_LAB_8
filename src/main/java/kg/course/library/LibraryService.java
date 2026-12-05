@@ -8,6 +8,8 @@ import kg.course.library.repository.AuthorRepository;
 import kg.course.library.repository.BookRepository;
 import kg.course.library.repository.LoanRepository;
 import kg.course.library.repository.ReaderRepository;
+import kg.course.library.service.LoanEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -51,15 +53,19 @@ public class LibraryService {
     private final AuthorRepository authorRepository;
     private final ReaderRepository readerRepository;
     private final LoanRepository loanRepository;
+    /** ЛР 8, задание 7: события выдачи/возврата для WebSocket (рассылаются после фиксации). */
+    private final ApplicationEventPublisher events;
 
     public LibraryService(BookRepository bookRepository,
                           AuthorRepository authorRepository,
                           ReaderRepository readerRepository,
-                          LoanRepository loanRepository) {
+                          LoanRepository loanRepository,
+                          ApplicationEventPublisher events) {
         this.bookRepository = bookRepository;
         this.authorRepository = authorRepository;
         this.readerRepository = readerRepository;
         this.loanRepository = loanRepository;
+        this.events = events;
     }
 
     // ------------------------------------------------------------------
@@ -304,7 +310,10 @@ public class LibraryService {
     @Transactional
     public Loan returnBook(long id, LocalDate date) {
         Loan loan = getLoan(id);
-        return loanRepository.save(loan.markReturned(date));
+        Loan returned = loanRepository.save(loan.markReturned(date));
+        events.publishEvent(new LoanEvent(LoanEvent.Type.RETURNED, returned.getId(),
+                returned.getBook().getIsbn().value(), returned.getBook().getTitle(), returned.getReader().getCardNumber()));
+        return returned;
     }
 
     // ------------------------------------------------------------------
@@ -335,6 +344,9 @@ public class LibraryService {
         }
 
         LocalDate dueOn = reader.getCategory().dueDate(date);
-        return loanRepository.save(new Loan(book, reader, date, dueOn, null));
+        Loan loan = loanRepository.save(new Loan(book, reader, date, dueOn, null));
+        events.publishEvent(new LoanEvent(LoanEvent.Type.ISSUED, loan.getId(),
+                book.getIsbn().value(), book.getTitle(), cardNumber));
+        return loan;
     }
 }

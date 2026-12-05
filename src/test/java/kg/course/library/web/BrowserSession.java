@@ -23,8 +23,9 @@ final class BrowserSession {
     private static final Pattern META_CSRF = Pattern.compile("<meta name=\"_csrf\" content=\"([^\"]+)\"");
 
     private final String base;
+    private final CookieManager cookies = new CookieManager();
     private final HttpClient http = HttpClient.newBuilder()
-            .cookieHandler(new CookieManager())
+            .cookieHandler(cookies)
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
@@ -71,6 +72,13 @@ final class BrowserSession {
     HttpResponse<String> login(String username, String password) {
         String csrf = csrfFromForm(get("/login").body());
         return postForm("/login", Map.of("username", username, "password", password, "_csrf", csrf));
+    }
+
+    /** Cookie сессии для рукопожатия WebSocket (как отправил бы браузер). */
+    String cookieHeader() {
+        return cookies.getCookieStore().getCookies().stream()
+                .map(c -> c.getName() + "=" + c.getValue())
+                .collect(Collectors.joining("; "));
     }
 
     /** CSRF-токен текущей сессии из любой страницы с формой th:action. */

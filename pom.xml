@@ -112,6 +112,19 @@
             <version>2.0.11</version>
         </dependency>
 
+        <!-- ЛР 8: WebSocket + STOMP, простой брокер в памяти (@EnableWebSocketMessageBroker) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-websocket</artifactId>
+        </dependency>
+
+        <!-- ЛР 8: STOMP-клиент для браузера как WebJar (/webjars/stomp__stompjs/bundles/stomp.umd.min.js) -->
+        <dependency>
+            <groupId>org.webjars.npm</groupId>
+            <artifactId>stomp__stompjs</artifactId>
+            <version>7.3.0</version>
+        </dependency>
+
         <!-- ЛР 8: пути WebJars без номера версии (/webjars/htmx.org/dist/htmx.min.js) -->
         <dependency>
             <groupId>org.webjars</groupId>
