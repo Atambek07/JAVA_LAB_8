@@ -21,6 +21,9 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -172,6 +175,109 @@ class WebPagesIntegrationTest {
         mockMvc.perform(delete("/books/9789900000013").with(LIBRARIAN)).andExpect(status().isForbidden());
         mockMvc.perform(delete("/books/9789900000013").with(READER).with(csrf())).andExpect(status().isForbidden());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM books WHERE isbn = '9789900000013'", Integer.class)).isEqualTo(1);
+    }
+
+    // ------------------------------------------------------------------
+    // Задание 3: формы
+    // ------------------------------------------------------------------
+
+    @Test
+    void newForm_staffOnly() throws Exception {
+        mockMvc.perform(get("/books/new").with(LIBRARIAN))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("<h1>Новая книга</h1>"),
+                        containsString("name=\"isbn\""), containsString("name=\"_csrf\""))));
+        mockMvc.perform(get("/books/new").with(READER)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/books/new")).andExpect(status().isFound())
+                .andExpect(redirectedUrl("/login"));
+    }
+
+    @Test
+    void create_invalid_showsErrorsUnderFields_keepsValues() throws Exception {
+        mockMvc.perform(post("/books/new").with(LIBRARIAN).with(csrf())
+                        .param("isbn", "978-0-13-468599-1").param("title", "").param("authors", "Joshua Bloch")
+                        .param("year", "1000").param("copies", "0"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(
+                        containsString("Укажите название"), containsString("Год не раньше 1450"),
+                        containsString("Не меньше одного экземпляра"),
+                        containsString("value=\"978-0-13-468599-1\""), containsString("value=\"Joshua Bloch\""))));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM books WHERE isbn = '9780134685991'", Integer.class)).isZero();
+    }
+
+    @Test
+    void create_valid_redirectsToCard_flashShownOnce() throws Exception {
+        try {
+            var result = mockMvc.perform(post("/books/new").with(LIBRARIAN).with(csrf())
+                            .param("isbn", "978-0-13-468599-1").param("title", "Effective Java")
+                            .param("authors", "Joshua Bloch, Second Author").param("year", "2018").param("copies", "2"))
+                    .andExpect(status().isFound())
+                    .andExpect(redirectedUrl("/books/9780134685991"))
+                    .andExpect(flash().attribute("message", "Книга «Effective Java» добавлена"))
+                    .andReturn();
+
+            // после перенаправления сообщение видно один раз (flash), при повторном открытии — нет
+            mockMvc.perform(get("/books/9780134685991").flashAttrs(result.getFlashMap()))
+                    .andExpect(content().string(allOf(containsString("Книга «Effective Java» добавлена"),
+                            containsString("Joshua Bloch, Second Author"))));
+            mockMvc.perform(get("/books/9780134685991"))
+                    .andExpect(content().string(not(containsString("добавлена"))));
+        } finally {
+            jdbc.update("DELETE FROM book_authors WHERE book_isbn = '9780134685991'");
+            jdbc.update("DELETE FROM books WHERE isbn = '9780134685991'");
+        }
+    }
+
+    @Test
+    void create_duplicateIsbn_errorUnderIsbn() throws Exception {
+        mockMvc.perform(post("/books/new").with(LIBRARIAN).with(csrf())
+                        .param("isbn", "9789900000010").param("title", "Дубль").param("authors", "А")
+                        .param("year", "2020").param("copies", "1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Книга с таким ISBN уже есть в каталоге")));
+    }
+
+    @Test
+    void edit_valid_savesAndRedirects() throws Exception {
+        mockMvc.perform(get("/books/9789900000014/edit").with(LIBRARIAN))
+                .andExpect(content().string(allOf(containsString("<h1>Изменение книги</h1>"),
+                        containsString("readonly"), containsString("name=\"version\" value=\"0\""))));
+
+        mockMvc.perform(post("/books/9789900000014/edit").with(LIBRARIAN).with(csrf())
+                        .param("title", "Новое название").param("authors", "Тестов Автор")
+                        .param("year", "2021").param("copies", "3").param("version", "0"))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("/books/9789900000014"))
+                .andExpect(flash().attribute("message", "Изменения сохранены"));
+        assertThat(jdbc.queryForObject("SELECT title FROM books WHERE isbn = '9789900000014'", String.class))
+                .isEqualTo("Новое название");
+    }
+
+    @Test
+    void edit_staleVersion_showsConflictWithReloadLink() throws Exception {
+        jdbc.update("UPDATE books SET version = 5 WHERE isbn = '9789900000015'");   // кто-то уже сохранил
+
+        mockMvc.perform(post("/books/9789900000015/edit").with(LIBRARIAN).with(csrf())
+                        .param("title", "Моя правка").param("authors", "Тестов Автор")
+                        .param("year", "2020").param("copies", "1").param("version", "0"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("Книгу уже изменил другой пользователь"),
+                        containsString("Обновить страницу"), containsString("value=\"Моя правка\""))));
+        assertThat(jdbc.queryForObject("SELECT title FROM books WHERE isbn = '9789900000015'", String.class))
+                .isEqualTo("Тестовая книга 15");
+    }
+
+    @Test
+    void edit_copiesBelowActiveLoans_errorUnderCopies() throws Exception {
+        jdbc.update("UPDATE books SET copies = 2 WHERE isbn = '9789900000016'");
+        jdbc.update("INSERT INTO loans (book_isbn, card_number, issued_on, due_on) VALUES "
+                + "('9789900000016', 'R-00001', CURRENT_DATE, CURRENT_DATE + 14), ('9789900000016', 'R-00003', CURRENT_DATE, CURRENT_DATE + 30)");
+
+        mockMvc.perform(post("/books/9789900000016/edit").with(LIBRARIAN).with(csrf())
+                        .param("title", "Тестовая книга 16").param("authors", "Тестов Автор")
+                        .param("year", "2020").param("copies", "1").param("version", "0"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("сейчас на руках 2")));
     }
 
     private Integer viewsOf(String isbn) throws Exception {

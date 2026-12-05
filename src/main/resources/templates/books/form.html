@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!--/* ЛР 8, задание 3: форма книги — добавление (/books/new) и редактирование (/books/{isbn}/edit) */-->
+<head th:replace="~{fragments/layout :: head(${editing} ? 'Изменение книги' : 'Новая книга')}"></head>
+<body th:hx-headers="${csrfHeaders}">
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="narrow">
+    <h1 th:text="${editing} ? 'Изменение книги' : 'Новая книга'">Новая книга</h1>
+
+    <!--/* th:object связывает форму с BookForm; th:action добавляет скрытое поле _csrf */-->
+    <form th:object="${form}" method="post" class="form"
+          th:action="${editing} ? @{/books/{isbn}/edit(isbn=*{isbn})} : @{/books/new}">
+
+        <!--/* ошибки всей формы: конфликт версий и прочие */-->
+        <div class="alert error" th:if="${#fields.hasGlobalErrors()}">
+            <p th:each="e : ${#fields.globalErrors()}" th:text="${e}">Ошибка</p>
+            <a th:if="${editing}" th:href="@{/books/{isbn}/edit(isbn=*{isbn})}">Обновить страницу</a>
+        </div>
+
+        <label th:classappend="${#fields.hasErrors('isbn')} ? 'has-error'">ISBN
+            <input type="text" th:field="*{isbn}" th:readonly="${editing}" placeholder="978-5-4461-0914-9">
+            <span class="field-error" th:if="${#fields.hasErrors('isbn')}" th:errors="*{isbn}">ошибка</span>
+        </label>
+        <label th:classappend="${#fields.hasErrors('title')} ? 'has-error'">Название
+            <input type="text" th:field="*{title}">
+            <span class="field-error" th:if="${#fields.hasErrors('title')}" th:errors="*{title}">ошибка</span>
+        </label>
+        <label th:classappend="${#fields.hasErrors('authors')} ? 'has-error'">Авторы (через запятую)
+            <input type="text" th:field="*{authors}" th:readonly="${editing}">
+            <span class="field-error" th:if="${#fields.hasErrors('authors')}" th:errors="*{authors}">ошибка</span>
+        </label>
+        <div class="form-row">
+            <label th:classappend="${#fields.hasErrors('year')} ? 'has-error'">Год
+                <input type="number" th:field="*{year}">
+                <span class="field-error" th:if="${#fields.hasErrors('year')}" th:errors="*{year}">ошибка</span>
+            </label>
+            <label th:classappend="${#fields.hasErrors('copies')} ? 'has-error'">Экземпляров
+                <input type="number" th:field="*{copies}" min="1">
+                <span class="field-error" th:if="${#fields.hasErrors('copies')}" th:errors="*{copies}">ошибка</span>
+            </label>
+        </div>
+        <input type="hidden" th:field="*{version}">
+
+        <div class="actions">
+            <button type="submit" class="button primary">Сохранить</button>
+            <a th:href="${editing} ? @{/books/{isbn}(isbn=*{isbn})} : @{/books}" class="button">Отмена</a>
+        </div>
+    </form>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>
