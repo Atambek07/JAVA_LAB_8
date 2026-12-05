@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!--/* ЛР 8: прочие ошибки 4xx (400, 409, 413, 415 …) — общая страница; 403 и 404 — свои шаблоны */-->
+<head th:replace="~{fragments/layout :: head('Запрос не выполнен')}"></head>
+<body th:hx-headers="${csrfHeaders}">
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="narrow error-page">
+    <p class="error-code" th:text="${status}">400</p>
+    <h1>Запрос не выполнен</h1>
+    <p th:text="${error}">Bad Request</p>
+    <p><a th:href="@{/books}" class="button">В каталог</a></p>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

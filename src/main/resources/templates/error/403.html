@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!--/* ЛР 8, задание 1: страница ошибки 403 (Spring Boot выбирает error/<код>.html) */-->
+<head th:replace="~{fragments/layout :: head('Доступ запрещён')}"></head>
+<body th:hx-headers="${csrfHeaders}">
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="narrow error-page">
+    <p class="error-code">403</p>
+    <h1>Доступ запрещён</h1>
+    <p>У вас нет прав для этой страницы.</p>
+    <p><a th:href="@{/books}" class="button">В каталог</a></p>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

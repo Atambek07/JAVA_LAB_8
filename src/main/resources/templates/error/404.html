@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!--/* ЛР 8, задание 1: страница ошибки 404 (Spring Boot выбирает error/<код>.html) */-->
+<head th:replace="~{fragments/layout :: head('Страница не найдена')}"></head>
+<body th:hx-headers="${csrfHeaders}">
+<header th:replace="~{fragments/layout :: header}"></header>
+<main class="narrow error-page">
+    <p class="error-code">404</p>
+    <h1>Страница не найдена</h1>
+    <p>Такой страницы или книги нет.</p>
+    <p><a th:href="@{/books}" class="button">В каталог</a></p>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

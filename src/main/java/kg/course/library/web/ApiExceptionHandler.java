@@ -197,6 +197,32 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(ex, problemDetail, new HttpHeaders(), HttpStatus.INTERNAL_SERVER_ERROR, request);
     }
 
+    /**
+     * ЛР 8: ошибки веб-страниц (путь не {@code /api/**}) отдаются не ProblemDetail, а HTML-страницей:
+     * {@code sendError} передаёт ответ Spring Boot, который показывает шаблон {@code error/<код>.html}.
+     * Для REST API поведение ЛР 3–7 не меняется. Возврат {@code null} — ответ уже сформирован.
+     */
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body, HttpHeaders headers,
+                                                             HttpStatusCode statusCode, WebRequest request) {
+        if (request instanceof org.springframework.web.context.request.ServletWebRequest servlet
+                && !isApiPath(servlet.getRequest()) && servlet.getResponse() != null
+                && !servlet.getResponse().isCommitted()) {
+            try {
+                servlet.getResponse().sendError(statusCode.value());
+                return null;
+            } catch (java.io.IOException e) {
+                log.warn("Не удалось отправить страницу ошибки {}: {}", statusCode.value(), e.toString());
+            }
+        }
+        return super.handleExceptionInternal(ex, body, headers, statusCode, request);
+    }
+
+    private static boolean isApiPath(jakarta.servlet.http.HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return path.startsWith("/api/") || path.startsWith("/v3/api-docs");
+    }
+
     private ResponseEntity<Object> toResponse(Exception ex, HttpStatus status, String detail, WebRequest request) {
         return handleExceptionInternal(ex, problemDetail(status, detail, request), new HttpHeaders(), status, request);
     }

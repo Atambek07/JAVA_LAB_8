@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
@@ -44,22 +45,27 @@ public class SecurityConfig {
     private static final String LIBRARIAN = "LIBRARIAN";
     private static final String ADMIN = "ADMIN";
 
-    /** Задание 4: цепочка фильтров безопасности и правила доступа. */
+    /**
+     * ЛР 6, задание 4: цепочка REST API. С ЛР 8 — только для {@code /api/**} и Swagger
+     * ({@code securityMatcher}) и первой по порядку ({@code @Order(1)}): JWT, без сессий, без CSRF.
+     * Всё остальное (страницы) обрабатывает {@link #webSecurityFilterChain}.
+     */
     @Bean
+    @Order(1)
     public SecurityFilterChain apiSecurityFilterChain(HttpSecurity http,
                                                       JwtAuthenticationConverter jwtAuthenticationConverter,
                                                       AuthenticationEntryPoint problemAuthenticationEntryPoint,
                                                       AccessDeniedHandler problemAccessDeniedHandler) throws Exception {
         http
+                .securityMatcher("/api/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
                 // токен в заголовке не отправляется браузером автоматически — CSRF для API не нужен
-                .csrf(csrf -> csrf.ignoringRequestMatchers("/api/**"))
+                .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // выход требует токен: по нему определяется, чьи refresh-токены отзывать
                         .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
-                        .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/books/**").permitAll()
                         // ЛР 7: пакетный запрос сведений только читает данные — открыт всем, как GET details
                         .requestMatchers(HttpMethod.POST, "/api/books/details/batch").permitAll()
@@ -80,6 +86,40 @@ public class SecurityConfig {
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(problemAuthenticationEntryPoint)
                         .accessDeniedHandler(problemAccessDeniedHandler));
+        return http.build();
+    }
+
+    /**
+     * ЛР 8, задание 5: цепочка веб-интерфейса — всё, что не попало в API-цепочку.
+     * Вход через форму ({@code /login}), аутентификация в HTTP-сессии, CSRF включён
+     * (браузер сам отправляет cookie сессии — без CSRF-токена чужой сайт мог бы выполнить
+     * действие от имени пользователя). Правила доступа повторяют таблицу ЛР 6.
+     * Нет входа — перенаправление на {@code /login}; нет прав — страница ошибки 403.
+     */
+    @Bean
+    @Order(2)
+    public SecurityFilterChain webSecurityFilterChain(HttpSecurity http,
+                                                      AuthenticationManager authenticationManager) throws Exception {
+        http
+                .authenticationManager(authenticationManager)
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/login", "/error", "/error/**", "/css/**", "/js/**", "/webjars/**",
+                                "/favicon.ico").permitAll()
+                        // формы книг выше правила GET /books/{isbn}: шаблон {isbn} совпал бы и с «new»
+                        .requestMatchers("/books/new", "/books/*/edit").hasAnyRole(LIBRARIAN, ADMIN)
+                        .requestMatchers(HttpMethod.GET, "/", "/books", "/books/{isbn}").permitAll()
+                        .requestMatchers("/books/**").hasAnyRole(LIBRARIAN, ADMIN)
+                        .requestMatchers("/loans/**", "/reports/**").hasAnyRole(LIBRARIAN, ADMIN)
+                        .requestMatchers("/me/**").hasRole("READER")
+                        // остальное, в том числе /ws (ЛР 8, задание 7), — только после входа
+                        .anyRequest().authenticated())
+                .formLogin(form -> form
+                        .loginPage("/login")
+                        .defaultSuccessUrl("/books")
+                        .permitAll())
+                .logout(logout -> logout
+                        .logoutUrl("/logout")
+                        .logoutSuccessUrl("/login?logout"));
         return http.build();
     }
 

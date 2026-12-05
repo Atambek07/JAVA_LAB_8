@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<!--/* ЛР 8, задание 1: общие фрагменты, подключаются на всех страницах через th:replace */-->
+
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- ЛР 8, задание 5: CSRF-токен для JavaScript (STOMP) и для форм вне th:action -->
+    <meta name="_csrf" th:if="${_csrf}" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:if="${_csrf}" th:content="${_csrf.headerName}">
+    <title th:text="${title} + ' — Библиотека'">Библиотека</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
+</head>
+
+<body>
+<header th:fragment="header" class="site-header">
+    <a class="brand" th:href="@{/books}">📚 Библиотека</a>
+    <nav class="menu">
+        <a th:href="@{/books}">Каталог</a>
+        <a sec:authorize="hasAnyRole('LIBRARIAN','ADMIN')" th:href="@{/loans}">Выдачи</a>
+        <a sec:authorize="hasAnyRole('LIBRARIAN','ADMIN')" th:href="@{/reports}">Отчёты</a>
+        <a sec:authorize="hasRole('READER')" th:href="@{/me/loans}">Мои книги</a>
+    </nav>
+    <div class="user">
+        <th:block sec:authorize="isAuthenticated()">
+            <span class="username" sec:authentication="name">user</span>
+            <form th:action="@{/logout}" method="post" class="inline">
+                <button type="submit" class="link-button">Выйти</button>
+            </form>
+        </th:block>
+        <a sec:authorize="!isAuthenticated()" th:href="@{/login}">Войти</a>
+    </div>
+</header>
+
+<footer th:fragment="footer" class="site-footer">
+    Лабораторная работа № 8 · курс Java · Spring Boot, Thymeleaf, HTMX, WebSocket
+</footer>
+</body>
+</html>
