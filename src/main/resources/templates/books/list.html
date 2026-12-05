@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<!--/* ЛР 8, задания 2 и 4: каталог с поиском при вводе (HTMX) и пагинацией без перезагрузки */-->
+<head th:replace="~{fragments/layout :: head('Каталог')}"></head>
+<body th:hx-headers="${csrfHeaders}">
+<header th:replace="~{fragments/layout :: header}"></header>
+<main>
+    <div class="toolbar">
+        <h1>Каталог</h1>
+        <a sec:authorize="hasAnyRole('LIBRARIAN','ADMIN')" th:href="@{/books/new}" class="button primary">Добавить книгу</a>
+    </div>
+
+    <!--/* Без JavaScript форма работает обычным GET; с HTMX — запрос при вводе, через 300 мс после паузы */-->
+    <form id="search" class="search" th:action="@{/books}" method="get">
+        <input type="search" name="title" placeholder="Название" th:value="${title}"
+               th:hx-get="@{/books}" hx-trigger="keyup changed delay:300ms, search"
+               hx-target="#books-table" hx-swap="outerHTML" hx-include="#search" hx-push-url="true">
+        <input type="search" name="author" placeholder="Автор" th:value="${author}"
+               th:hx-get="@{/books}" hx-trigger="keyup changed delay:300ms, search"
+               hx-target="#books-table" hx-swap="outerHTML" hx-include="#search" hx-push-url="true">
+        <button type="submit" class="button">Найти</button>
+    </form>
+
+    <div id="books-table" th:fragment="table">
+        <p th:if="${rows.isEmpty()}" class="hint">Ничего не найдено.</p>
+        <table th:unless="${rows.isEmpty()}">
+            <thead>
+            <tr><th>Название</th><th>Авторы</th><th>Год</th><th>Свободно</th>
+                <th sec:authorize="hasAnyRole('LIBRARIAN','ADMIN')"></th></tr>
+            </thead>
+            <tbody>
+            <!--/* цикл снаружи фрагмента: «books/list :: row» рендерится и отдельно — для одной строки r */-->
+            <th:block th:each="r : ${rows}">
+            <tr th:fragment="row" th:id="'book-' + ${r.book.isbn.value}">
+                <td><a th:href="@{/books/{isbn}(isbn=${r.book.isbn.value})}" th:text="${r.book.title}">Название</a>
+                    <div class="field-error" th:if="${rowError}" th:text="${rowError}">ошибка</div></td>
+                <td th:text="${r.authors}">Авторы</td>
+                <td th:text="${r.book.year}">2020</td>
+                <td th:text="${r.available} + ' из ' + ${r.book.copies}">1 из 2</td>
+                <td sec:authorize="hasAnyRole('LIBRARIAN','ADMIN')" class="actions">
+                    <a th:href="@{/books/{isbn}/edit(isbn=${r.book.isbn.value})}" class="button small">Изменить</a>
+                    <!--/* задание 4: удаление без перезагрузки; строка заменяется ответом сервера */-->
+                    <button class="button small danger"
+                            th:hx-delete="@{/books/{isbn}(isbn=${r.book.isbn.value})}"
+                            th:hx-confirm="'Удалить книгу «' + ${r.book.title} + '»?'"
+                            hx-target="closest tr" hx-swap="outerHTML">Удалить</button>
+                </td>
+            </tr>
+            </th:block>
+            </tbody>
+        </table>
+        <!--/* параметры поиска сохраняются в ссылках страниц */-->
+        <div class="pager" th:if="${page.totalPages > 1}">
+            <a th:if="${page.hasPrevious()}" class="button small"
+               th:href="@{/books(page=${page.number - 1},title=${title},author=${author})}"
+               th:hx-get="@{/books(page=${page.number - 1},title=${title},author=${author})}"
+               hx-target="#books-table" hx-swap="outerHTML" hx-push-url="true">← Назад</a>
+            <span th:text="'Страница ' + ${page.number + 1} + ' из ' + ${page.totalPages}">Страница 1 из 2</span>
+            <a th:if="${page.hasNext()}" class="button small"
+               th:href="@{/books(page=${page.number + 1},title=${title},author=${author})}"
+               th:hx-get="@{/books(page=${page.number + 1},title=${title},author=${author})}"
+               hx-target="#books-table" hx-swap="outerHTML" hx-push-url="true">Вперёд →</a>
+        </div>
+    </div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

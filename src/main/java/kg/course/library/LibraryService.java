@@ -95,6 +95,18 @@ public class LibraryService {
         return bookRepository.findAll(spec, pageable);
     }
 
+    /**
+     * ЛР 8, задание 2: каталог веб-интерфейса — название и автор содержат строки
+     * (пустые параметры не участвуют), постранично.
+     */
+    @Transactional(readOnly = true)
+    public Page<Book> searchCatalog(String title, String author, Pageable pageable) {
+        return bookRepository.findAll(
+                Specification.where(kg.course.library.repository.BookSpecifications.hasTitle(title))
+                        .and(kg.course.library.repository.BookSpecifications.authorContains(author)),
+                pageable);
+    }
+
     /** Поиск выдач по спецификации (Задание 3). */
     @Transactional(readOnly = true)
     public Page<Loan> searchLoans(Specification<Loan> spec, Pageable pageable) {

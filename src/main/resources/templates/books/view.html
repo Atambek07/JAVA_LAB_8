@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<!--/* ЛР 8, задание 2: карточка книги */-->
+<head th:replace="~{fragments/layout :: head(${row.book.title})}"></head>
+<body th:hx-headers="${csrfHeaders}">
+<header th:replace="~{fragments/layout :: header}"></header>
+<main>
+    <!--/* задание 3: flash-сообщение после сохранения формы — выводится один раз */-->
+    <div class="alert success" th:if="${message}" th:text="${message}">Книга сохранена</div>
+    <p><a th:href="@{/books}">← Каталог</a></p>
+    <div class="card">
+        <div>
+            <!--/* уменьшенная копия обложки (ЛР 7), если её ещё нет — исходная */-->
+            <img th:if="${hasCover}" th:src="@{/api/books/{isbn}/cover(isbn=${row.book.isbn.value},size=small)}"
+                 th:alt="'Обложка: ' + ${row.book.title}">
+            <div th:unless="${hasCover}" class="no-cover">Нет обложки</div>
+        </div>
+        <div>
+            <h1 th:text="${row.book.title}">Название</h1>
+            <dl class="props">
+                <dt>Авторы</dt><dd th:text="${row.authors}">Авторы</dd>
+                <dt>Год</dt><dd th:text="${row.book.year}">2020</dd>
+                <dt>ISBN</dt><dd th:text="${row.book.isbn.value}">978…</dd>
+                <dt>Свободно</dt><dd th:text="${row.available} + ' из ' + ${row.book.copies}">1 из 2</dd>
+            </dl>
+            <div class="actions" sec:authorize="hasAnyRole('LIBRARIAN','ADMIN')">
+                <a th:href="@{/books/{isbn}/edit(isbn=${row.book.isbn.value})}" class="button primary">Изменить</a>
+            </div>
+        </div>
+    </div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

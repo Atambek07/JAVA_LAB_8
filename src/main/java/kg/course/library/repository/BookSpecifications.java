@@ -45,6 +45,22 @@ public final class BookSpecifications {
     }
 
     /** Год издания в диапазоне yearFrom–yearTo; любая из границ может отсутствовать. */
+    /**
+     * ЛР 8: автор содержит строку (без учёта регистра) — для поиска при вводе на странице каталога.
+     * {@link #hasAuthor} (точное совпадение) не меняется: на нём контракт GET /api/books/search ЛР 5.
+     * {@code distinct}: у книги с несколькими подходящими авторами строка не дублируется.
+     */
+    public static Specification<Book> authorContains(String fragment) {
+        return (root, query, cb) -> {
+            if (fragment == null || fragment.isBlank()) {
+                return null;
+            }
+            query.distinct(true);
+            var authors = root.join("authors");
+            return cb.like(cb.lower(authors.get("name")), "%" + fragment.trim().toLowerCase() + "%");
+        };
+    }
+
     public static Specification<Book> yearBetween(Integer yearFrom, Integer yearTo) {
         return (root, query, cb) -> {
             if (yearFrom == null && yearTo == null) {

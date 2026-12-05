@@ -1,0 +1,185 @@
+package kg.course.library.web;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * ЛР 8, задания 2–4, 6: страницы веб-интерфейса на PostgreSQL (Testcontainers), рендер Thymeleaf
+ * через MockMvc. Пользователь задаётся постпроцессором {@code user()} — как после входа через форму.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class WebPagesIntegrationTest {
+
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
+
+    static {
+        POSTGRES.start();
+    }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    static final RequestPostProcessor LIBRARIAN = user("lib").roles("LIBRARIAN");
+    static final RequestPostProcessor READER = user("reader").roles("READER");
+
+    @Autowired
+    MockMvc mockMvc;
+    @Autowired
+    JdbcTemplate jdbc;
+
+    /** 12 дополнительных книг «Тестовая книга NN» автора «Тестов Автор» — чтобы было 2 страницы по 10. */
+    @BeforeEach
+    void addBooks() {
+        jdbc.update("INSERT INTO authors (name) VALUES ('Тестов Автор') ON CONFLICT DO NOTHING");
+        for (int i = 10; i < 22; i++) {
+            String isbn = "97899000000" + i;
+            jdbc.update("INSERT INTO books (isbn, title, year, copies, version) VALUES (?, ?, 2020, 1, 0)",
+                    isbn, "Тестовая книга " + i);
+            jdbc.update("INSERT INTO book_authors (book_isbn, author_id) SELECT ?, id FROM authors WHERE name = 'Тестов Автор'", isbn);
+        }
+    }
+
+    @AfterEach
+    void removeBooks() {
+        jdbc.update("DELETE FROM loans WHERE book_isbn LIKE '978990%'");
+        jdbc.update("DELETE FROM book_authors WHERE book_isbn LIKE '978990%'");
+        jdbc.update("DELETE FROM books WHERE isbn LIKE '978990%'");
+    }
+
+    // ------------------------------------------------------------------
+    // Задание 2: каталог и карточка
+    // ------------------------------------------------------------------
+
+    @Test
+    void catalog_anonymous_firstPageOf10_noStaffButtons() throws Exception {
+        String html = mockMvc.perform(get("/books"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("text/html"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("<h1>Каталог</h1>").contains("Страница 1 из 2")
+                .doesNotContain("Добавить книгу").doesNotContain("hx-delete");
+        assertThat(html.split("<tr id=\"book-").length - 1).isEqualTo(10);
+    }
+
+    @Test
+    void searchParams_keptInPagerLinks() throws Exception {
+        mockMvc.perform(get("/books").param("author", "тестов"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(
+                        containsString("Тестовая книга 10"),
+                        not(containsString("Война и мир")),
+                        containsString("/books?page=1&amp;title=&amp;author=%D1%82%D0%B5%D1%81%D1%82%D0%BE%D0%B2"))));
+    }
+
+    @Test
+    void searchByTitleAndAuthorFragment() throws Exception {
+        mockMvc.perform(get("/books").param("title", "java").param("author", "БЛОХ"))
+                .andExpect(content().string(allOf(
+                        containsString("Java. Эффективное программирование"),
+                        not(containsString("Java. Библиотека профессионала")))));
+    }
+
+    @Test
+    void card_showsBookDetails_andCountsView() throws Exception {
+        Integer before = viewsOf("9785446109149");
+        mockMvc.perform(get("/books/978-5-4461-0914-9"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(
+                        containsString("<h1>Java. Эффективное программирование</h1>"),
+                        containsString("Джошуа Блох"), containsString("2019"),
+                        containsString("2 из 2"), containsString("Нет обложки"),
+                        not(containsString("Изменить")))));
+        assertThat(viewsOf("9785446109149")).isEqualTo(before + 1);
+    }
+
+    @Test
+    void card_unknownBook_404() throws Exception {
+        mockMvc.perform(get("/books/9780134685991")).andExpect(status().isNotFound());
+    }
+
+    // ------------------------------------------------------------------
+    // Задание 4: HTMX
+    // ------------------------------------------------------------------
+
+    @Test
+    void htmxRequest_returnsOnlyTableFragment() throws Exception {
+        mockMvc.perform(get("/books").param("page", "1").header("HX-Request", "true"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(
+                        containsString("<div id=\"books-table\">"),
+                        containsString("Страница 2 из 2"),
+                        not(containsString("<html")), not(containsString("<header")))));
+    }
+
+    @Test
+    void staff_seesDeleteButtonWithConfirm() throws Exception {
+        mockMvc.perform(get("/books").with(LIBRARIAN))
+                .andExpect(content().string(allOf(
+                        containsString("Добавить книгу"),
+                        containsString("hx-delete=\"/books/9789900000010\""),
+                        containsString("hx-confirm=\"Удалить книгу «Тестовая книга 10»?\""),
+                        containsString("hx-target=\"closest tr\""))));
+    }
+
+    @Test
+    void htmxDelete_removesBook_rowDisappears() throws Exception {
+        mockMvc.perform(delete("/books/9789900000011").header("HX-Request", "true").with(LIBRARIAN).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(""));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM books WHERE isbn = '9789900000011'", Integer.class)).isZero();
+    }
+
+    @Test
+    void htmxDelete_withActiveLoan_keepsRowWithError() throws Exception {
+        jdbc.update("INSERT INTO loans (book_isbn, card_number, issued_on, due_on) VALUES ('9789900000012', 'R-00001', CURRENT_DATE, CURRENT_DATE + 14)");
+
+        mockMvc.perform(delete("/books/9789900000012").header("HX-Request", "true").with(LIBRARIAN).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(
+                        containsString("<tr id=\"book-9789900000012\">"),
+                        containsString("есть активные выдачи"), not(containsString("<html")))));
+    }
+
+    @Test
+    void delete_withoutCsrf_orAsReader_forbidden() throws Exception {
+        mockMvc.perform(delete("/books/9789900000013").with(LIBRARIAN)).andExpect(status().isForbidden());
+        mockMvc.perform(delete("/books/9789900000013").with(READER).with(csrf())).andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM books WHERE isbn = '9789900000013'", Integer.class)).isEqualTo(1);
+    }
+
+    private Integer viewsOf(String isbn) throws Exception {
+        String json = mockMvc.perform(get("/api/reports/views").with(
+                        org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
+                                .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andReturn().getResponse().getContentAsString();
+        var m = java.util.regex.Pattern.compile("\"" + isbn + "\":(\\d+)").matcher(json);
+        return m.find() ? Integer.valueOf(m.group(1)) : 0;
+    }
+}
