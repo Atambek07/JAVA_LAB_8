@@ -59,10 +59,20 @@ class WebSocketIntegrationTest {
         return client;
     }
 
-    /** Подключение с cookie сессии вошедшего администратора и подписка на тему. */
+    @org.springframework.beans.factory.annotation.Autowired
+    private kg.course.library.service.DueSoonNotifier dueSoonNotifier;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     private StompSession connectAsAdmin(String destination, BlockingQueue<Map<String, Object>> received) throws Exception {
+        return connect(System.getenv("ADMIN_USERNAME"), System.getenv("ADMIN_PASSWORD"), destination, received);
+    }
+
+    /** Подключение с cookie сессии пользователя, вошедшего через форму, и подписка на назначение. */
+    private StompSession connect(String username, String password, String destination,
+                                 BlockingQueue<Map<String, Object>> received) throws Exception {
         BrowserSession browser = new BrowserSession(port);
-        browser.login(System.getenv("ADMIN_USERNAME"), System.getenv("ADMIN_PASSWORD"));
+        browser.login(username, password);
         WebSocketHttpHeaders handshake = new WebSocketHttpHeaders();
         handshake.add(HttpHeaders.COOKIE, browser.cookieHeader());
 
@@ -124,6 +134,42 @@ class WebSocketIntegrationTest {
                 .exchange((request, response) -> response.getStatusCode());
         assertThat(received.poll(1, TimeUnit.SECONDS)).isNull();
         session.disconnect();
+    }
+
+    /** Регистрирует читателя через REST API; возвращает {имя, номер билета}. */
+    private String[] registerReader(RestClient http) {
+        String username = "n" + java.util.UUID.randomUUID().toString().substring(0, 10);
+        String body = http.post().uri("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"username\":\"%s\",\"password\":\"Reader2026\",\"fullName\":\"Читатель WS\",\"category\":\"STUDENT\"}"
+                        .formatted(username))
+                .retrieve().body(String.class);
+        return new String[]{username, JsonPath.read(body, "$.cardNumber")};
+    }
+
+    /** Доп. задание: напоминание за 2 дня приходит только владельцу выдачи. */
+    @Test
+    void dueSoonNotification_onlyToOwner() throws Exception {
+        RestClient http = RestClient.create("http://localhost:" + port);
+        String[] owner = registerReader(http);
+        String[] other = registerReader(http);
+        BlockingQueue<Map<String, Object>> ownerQueue = new LinkedBlockingQueue<>();
+        BlockingQueue<Map<String, Object>> otherQueue = new LinkedBlockingQueue<>();
+        StompSession ownerSession = connect(owner[0], "Reader2026", "/user/queue/notifications", ownerQueue);
+        StompSession otherSession = connect(other[0], "Reader2026", "/user/queue/notifications", otherQueue);
+        jdbc.update("INSERT INTO loans (book_isbn, card_number, issued_on, due_on) VALUES "
+                + "('9785446109606', ?, CURRENT_DATE - 12, CURRENT_DATE + 2)", owner[1]);
+        try {
+            assertThat(dueSoonNotifier.notifyDueSoon()).isGreaterThanOrEqualTo(1);
+
+            Map<String, Object> note = ownerQueue.poll(5, TimeUnit.SECONDS);
+            assertThat(note).isNotNull();
+            assertThat((String) note.get("text")).contains("Через 2 дня").contains("Чистый код");
+            assertThat(otherQueue.poll(1, TimeUnit.SECONDS)).isNull();
+        } finally {
+            jdbc.update("DELETE FROM loans WHERE card_number = ?", owner[1]);
+            ownerSession.disconnect();
+            otherSession.disconnect();
+        }
     }
 
     @Test

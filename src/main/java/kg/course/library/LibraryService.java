@@ -263,6 +263,15 @@ public class LibraryService {
         return loanRepository.findByReaderCardNumberOrderByIssuedOnDescIdDesc(cardNumber);
     }
 
+    /**
+     * ЛР 8, доп. задание: активные выдачи со сроком {@code dueOn}. Без @PreAuthorize: вызывается
+     * задачей по расписанию, у которой нет SecurityContext.
+     */
+    @Transactional(readOnly = true)
+    public List<Loan> loansDueOn(LocalDate dueOn) {
+        return loanRepository.findByReturnedOnIsNullAndDueOn(dueOn);
+    }
+
     /** ЛР 8: все активные выдачи (таблица страницы /loans). */
     @Transactional(readOnly = true)
     public List<Loan> allActiveLoans() {
