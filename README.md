@@ -1,4 +1,4 @@
-# ЛР 7 — Внешние сервисы, многопоточность, файлы и фоновые задачи
+# ЛР 8 — Веб-интерфейс на Thymeleaf и HTMX, уведомления через WebSocket
 
 **Курс Java** · Кыргызский государственный технический университет им. И. Раззакова
 
@@ -6,13 +6,15 @@
 ![Spring Boot 4.1.2](https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?logo=springboot)
 ![Spring Security 7.1.2](https://img.shields.io/badge/Spring%20Security-7.1.2-6DB33F?logo=springsecurity)
 ![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql)
-![Tests 245](https://img.shields.io/badge/tests-245%20passed-brightgreen)
-![Coverage 84.8%](https://img.shields.io/badge/coverage-84.8%25-brightgreen)
+![Thymeleaf](https://img.shields.io/badge/Thymeleaf-3.1-005F0F?logo=thymeleaf)
+![HTMX 2](https://img.shields.io/badge/HTMX-2.0.11-3366CC)
+![Tests 283](https://img.shields.io/badge/tests-283%20passed-brightgreen)
+![Coverage 86.1%](https://img.shields.io/badge/coverage-86.1%25-brightgreen)
 
 ## Содержание
 
 1. [О проекте](#о-проекте)
-2. [Что нового в ЛР 7](#что-нового-в-лр-7)
+2. [Что нового в ЛР 8](#что-нового-в-лр-8)
 3. [Все возможности системы](#все-возможности-системы)
 4. [Технологии и версии](#технологии-и-версии)
 5. [Архитектура](#архитектура)
@@ -36,34 +38,36 @@
 
 ## О проекте
 
-**«Библиотека»** — REST API для учёта каталога книг, читателей и выдач: выдача и возврат
-книг с проверкой бизнес-правил (лимит книг по категории читателя, просрочки, свободные
-экземпляры), поиск с пагинацией, отчёты, учётные записи с ролями и JWT. С ЛР 7 — сведения о
-книгах из Open Library, обложки, импорт каталога, ежедневные отчёты-файлы.
+**«Библиотека»** — система учёта каталога книг, читателей и выдач: выдача и возврат с проверкой
+бизнес-правил (лимит по категории читателя, просрочки, свободные экземпляры), поиск, отчёты,
+учётные записи с ролями. Два способа работы: **REST API** с JWT (ЛР 3–7) и с ЛР 8 —
+**веб-интерфейс** в браузере (Thymeleaf + HTMX, вход через форму, обновления в реальном
+времени по WebSocket). Страницы работают через тот же сервисный слой, что и API.
 
-**Цель ЛР 7** (из методички): научиться обращаться к внешним HTTP-сервисам с помощью
-`RestClient` и обрабатывать их отказы; освоить кэширование результатов; изучить средства
-параллельного выполнения задач (`CompletableFuture`, виртуальные потоки); научиться выявлять и
-устранять состояние гонки; освоить загрузку и выдачу файлов с защитой от обхода каталогов;
-научиться выполнять задачи по расписанию и асинхронно.
+**Цель ЛР 8** (из методички): научиться формировать HTML-страницы на стороне сервера
+шаблонизатором Thymeleaf; освоить обработку и валидацию HTML-форм; научиться частично обновлять
+страницу без перезагрузки средствами HTMX; освоить настройку Spring Security для
+веб-интерфейса со входом через форму; научиться передавать уведомления клиентам в реальном
+времени по протоколу WebSocket (STOMP).
 
-**Место в цепочке:** основано на ЛР 6 ([`JAVA_LAB_6`](https://github.com/Atambek07/JAVA_LAB_6)),
-следующая — ЛР 8 (веб-интерфейс Thymeleaf + HTMX, WebSocket).
+**Место в цепочке:** основано на ЛР 7 ([`JAVA_LAB_7`](https://github.com/Atambek07/JAVA_LAB_7)),
+следующая — ЛР 9 (Docker, профили, Actuator, метрики).
 
-## Что нового в ЛР 7
+## Что нового в ЛР 8
 
 | Задание | Что сделано | Где в коде | Как проверить |
 |---|---|---|---|
-| 1. Внешний сервис | `RestClient` (подключение 2 с, чтение 3 с), `OpenLibraryClient.findByIsbn` → `BookDetails`, `GET /api/books/{isbn}/details` (200 / 404 / 404 / 502 / 504), кэш Caffeine 10 мин | `config/OpenLibraryConfig.java`, `service/OpenLibraryClient.java`, `service/BookDetailsService.java`, `web/BookDetailsController.java` | `OpenLibraryClientTest`, `OpenLibraryCacheTest`, `BookDetailsControllerTest`; повторный запрос — одна строка «Запрос к Open Library» в журнале |
-| 2. Параллельные запросы | `POST /api/books/details/batch` (≤ 20 ISBN), `CompletableFuture.supplyAsync` на виртуальных потоках, `orTimeout` 5 с, замер в журнал | `BookDetailsService.detailsBatch/detailsSequential`, `web/BatchDetailsRequest.java` | `BookDetailsServiceTest` (10 × 200 мс: ≥ 2000 мс против < 1000 мс) |
-| 3. Состояние гонки | `ViewCounter`: `HashMap` (890 из 1000) → `ConcurrentHashMap.merge` (1000); `GET /api/reports/views`; выдача последнего экземпляра под `@Lock(PESSIMISTIC_WRITE)` | `service/ViewCounter.java`, `repository/BookRepository.findByIsbnForUpdate`, `LibraryService.lockBook` | `ViewCounterRaceTest`, `LastCopyRaceTest` (PostgreSQL в Testcontainers) |
-| 4. Файлы | `PUT/GET/DELETE /api/books/{isbn}/cover`: PNG/JPEG по первым байтам (иначе 415), ≤ 2 МБ (413 ProblemDetail), каталог `app.storage.dir`, имя = ISBN; `POST /api/books/import` (CSV ЛР 2) | `service/CoverService.java`, `service/BookImportService.java`, `web/BookFilesController.java` | `BookFilesIntegrationTest`, `CoverServiceTest` |
-| 5. Расписание | `@EnableScheduling`, ежедневный `reports/overdue-ГГГГ-ММ-ДД.csv` (cron 08:00), `GET /api/reports/files`, `GET /api/reports/files/{name}` (attachment), обход каталогов → 400 | `config/BackgroundConfig.java`, `service/OverdueReportService.java`, `web/ReportController.java` | `OverdueReportServiceTest`, `ReportFilesControllerTest` |
-| 6. Асинхронность | `@EnableAsync` + пул `coverExecutor`; после загрузки `@Async` строит миниатюру 200 px (`ImageIO`); `GET …/cover?size=small` | `service/CoverThumbnailer.java`, `CoverService.find(isbn, small)` | `CoverThumbnailerTest`, `BookFilesIntegrationTest.realPng_smallCopyBuiltAsync_andServed` |
-| **Доп. задание** | `@EnableResilientMethods` + `@Retryable` на `findByIsbn`: ≤ 3 попыток, задержка 500 мс ×2, только 5xx и тайм-ауты; 404 не повторяется | `OpenLibraryClient.ServerErrorOrTimeout`, `OpenLibraryConfig` | `OpenLibraryRetryTest` (`MockRestServiceServer`: успех, 404, серия 503, успех после двух ошибок, тайм-ауты, 400) |
+| 1. Шаблоны и макет | `spring-boot-starter-thymeleaf`; `fragments/layout.html` (head, меню по ролям через `sec:authorize`, подвал) на всех страницах через `th:replace`; страницы `error/403`, `404`, `500`, `4xx` | `templates/fragments/layout.html`, `templates/error/*.html`, `static/css/app.css` | `WebSecurityIntegrationTest` (меню по ролям, страницы 403/404) |
+| 2. Каталог | `CatalogPageController`: `GET /books` — 10 книг на странице, поиск по названию и автору, параметры в ссылках страниц; `GET /books/{isbn}` — карточка с обложкой | `web/CatalogPageController.java`, `templates/books/list.html`, `books/view.html` | `WebPagesIntegrationTest.catalog_*`, `card_*` |
+| 3. Формы | `/books/new`, `/books/{isbn}/edit`: `th:object`/`th:field`/`th:errors`, `@Valid`, PRG + flash-сообщение, конфликт версий на форме | `web/BookFormPageController.java`, `web/BookForm.java`, `templates/books/form.html` | `WebPagesIntegrationTest.create_*`, `edit_*` |
+| 4. HTMX 2 | поиск при вводе (`keyup changed delay:300ms`), пагинация без перезагрузки, фрагмент `books/list :: table` по `HX-Request`, удаление `hx-delete` + `hx-confirm` | `templates/books/list.html`, `CatalogPageController` | `htmxRequest_returnsOnlyTableFragment`, `htmxDelete_*` |
+| 5. Безопасность веба | вторая `SecurityFilterChain`: API — `securityMatcher("/api/**")` + `@Order(1)`; веб — `formLogin` (`/login`), `logout`, сессия, CSRF (в `<meta>` и `hx-headers`) | `config/SecurityConfig.java`, `web/LoginPageController.java`, `web/PageModelAdvice.java` | `WebSecurityIntegrationTest` (8 сценариев на настоящем Tomcat) |
+| 6. Выдачи | `GET /loans`: форма выдачи, таблица с отметкой просрочки, «Возврат» — HTMX, ошибки над формой (`hx-swap-oob`); `GET /me/loans` — выдачи читателя; страница «Отчёты» | `web/LoansPageController.java`, `ReaderPageController.java`, `ReportsPageController.java` | `WebPagesIntegrationTest.htmxIssue_*`, `myLoans_*` |
+| 7. WebSocket | `/ws` + брокер `/topic`; `LoanEvent` → `@TransactionalEventListener(AFTER_COMMIT)` → `/topic/loans`; страница выдач обновляет таблицу; права на STOMP-сообщения | `config/WebSocketConfig.java`, `WebSocketSecurityConfig.java`, `service/LoanEventNotifier.java`, `static/js/app.js` | `WebSocketIntegrationTest` (настоящий STOMP-клиент); вручную — две вкладки |
+| **Доп. задание** | ежедневно 09:00: выдачи со сроком через 2 дня → `convertAndSendToUser` в `/user/queue/notifications`; всплывающее сообщение на страницах читателя | `service/DueSoonNotifier.java`, `PageModelAdvice.dueSoon` | `DueSoonNotifierTest`, `dueSoonNotification_onlyToOwner` |
 
-Изменения контракта: новые эндпоинты (выше); `POST /api/books/details/batch` открыт всем
-(только читает данные — решение пользователя). Старые пути, форматы и коды ЛР 3–6 не менялись.
+Решения пользователя: HTMX и STOMP-клиент — WebJars (без CDN), поиск — два поля, «Отчёты» —
+готовые отчёты ЛР 4–7. REST API ЛР 3–7 не изменился.
 
 ## Все возможности системы
 
@@ -84,6 +88,10 @@ Mockito / `@WebMvcTest` / `@DataJpaTest` / Testcontainers, JaCoCo ≥ 60 %; до
 
 **ЛР 6 — безопасность:** учётные записи и роли, BCrypt, JWT, refresh-токены, правила
 доступа по URL и методам, читатель видит только свои данные, 401/403 в ProblemDetail.
+
+**ЛР 8 — веб-интерфейс:** страницы каталога, карточки, форм книги, выдач, «Мои книги» и
+отчётов; вход через форму; поиск и операции без перезагрузки (HTMX); обновление таблицы
+выдач и напоминания читателям в реальном времени (WebSocket/STOMP).
 
 **ЛР 7 — интеграция и многопоточность:** сведения о книгах из Open Library с тайм-аутами,
 кэшем и повторными попытками; параллельный пакетный запрос на виртуальных потоках; счётчик
@@ -115,6 +123,14 @@ Mockito / `@WebMvcTest` / `@DataJpaTest` / Testcontainers, JaCoCo ≥ 60 %; до
 | `jacoco-maven-plugin` | 0.8.12 | покрытие, порог 60 % |
 | PostgreSQL (Docker) | 17 | база данных |
 | Open Library API | — | внешний сервис `https://openlibrary.org/isbn/{isbn}.json` |
+| `spring-boot-starter-thymeleaf` | Thymeleaf 3.1 | серверные HTML-шаблоны (ЛР 8) |
+| `thymeleaf-extras-springsecurity6` | 3.1.5.RELEASE | `sec:authorize`, `sec:authentication` в шаблонах |
+| `htmx.org` (WebJar) | 2.0.11 | частичное обновление страниц |
+| `spring-boot-starter-websocket` | 4.1.2 | WebSocket + STOMP, простой брокер |
+| `spring-security-messaging` | 7.1.2 | права на STOMP-сообщения (`@EnableWebSocketSecurity`) |
+| `@stomp/stompjs` (WebJar `stomp__stompjs`) | 7.3.0 | STOMP-клиент в браузере |
+| `webjars-locator-lite` | 1.1.5 | пути `/webjars/...` без номера версии |
+
 
 ## Архитектура
 
@@ -153,6 +169,13 @@ Library, 413/415 — файлы). Фоновые потоки: виртуаль�
 | `kg.course.library.repository` | Spring Data репозитории, `Specification`, `ReportRepository` (`JdbcClient`) |
 | `kg.course.library.service` | безопасность ЛР 6 + ЛР 7: `OpenLibraryClient`, `BookDetailsService`, `ViewCounter`, `CoverService`, `CoverThumbnailer`, `BookImportService`, `OverdueReportService` |
 | `kg.course.library.web` | контроллеры, DTO, `ApiExceptionHandler` |
+
+**ЛР 8 — две цепочки безопасности.** Запрос `/api/**` (и Swagger) обрабатывает API-цепочка
+(`@Order(1)`, JWT, без сессий и CSRF), всё остальное — веб-цепочка (`@Order(2)`: вход через форму,
+сессия, CSRF). Страницы (`*PageController`, `@Controller`) вызывают те же сервисы, что и REST
+(`LibraryService`, `CoverService` …), и возвращают имя шаблона или фрагмент для HTMX. Ошибки
+страниц — HTML (`error/<код>.html`), ошибки API — ProblemDetail. События выдачи после фиксации
+транзакции уходят в `/topic/loans` (STOMP), браузер перечитывает таблицу.
 
 ## Структура проекта
 
@@ -305,7 +328,7 @@ docker exec library-postgres pg_isready -U library -d library
 
 ```bash
 mvn clean verify
-# ожидается: Tests run: 245, Failures: 0 … All coverage checks have been met … BUILD SUCCESS
+# ожидается: Tests run: 283, Failures: 0 … All coverage checks have been met … BUILD SUCCESS
 ```
 
 **6. Запуск приложения**
@@ -362,7 +385,11 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/books/9785446109606/
 | Файлы отчётов | на диске `./storage/reports/`; по API — `/api/reports/files` |
 | Внешний сервис | `https://openlibrary.org/isbn/{isbn}.json` |
 
-Веб-страниц, Actuator и WebSocket в ЛР 7 нет (ЛР 8 и ЛР 9).
+| Веб-интерфейс | <http://localhost:8080/books> (вход — <http://localhost:8080/login>) |
+| Выдачи, «Мои книги», отчёты | `/loans`, `/me/loans`, `/reports` |
+| WebSocket (STOMP) | `ws://localhost:8080/ws`: `/topic/loans`, `/user/queue/notifications` |
+
+Actuator и метрик в ЛР 8 нет (ЛР 9).
 
 ## Роли и права доступа
 
@@ -397,6 +424,20 @@ curl localhost:8080/api/readers -H "Authorization: Bearer $TOKEN"
 ```
 
 В Swagger UI: **Authorize** → вставить `accessToken` (без слова `Bearer`).
+
+**Веб-страницы (ЛР 8).** Без входа защищённая страница перенаправляет на `/login`, без прав —
+страница 403; недоступные пункты меню и кнопки не выводятся.
+
+| Страница | Аноним | READER | LIBRARIAN | ADMIN |
+|---|:-:|:-:|:-:|:-:|
+| `/login`, `/books`, `/books/{isbn}` | ✅ | ✅ | ✅ | ✅ |
+| `/books/new`, `/books/{isbn}/edit`, удаление | → вход | 403 | ✅ | ✅ |
+| `/loans`, `/reports` | → вход | 403 | ✅ | ✅ |
+| `/me/loans` | → вход | ✅ | 403 | 403 |
+| `/ws`: `/topic/loans` / `/user/queue/notifications` | → вход | — / ✅ | ✅ / — | ✅ / — |
+
+Войти в веб-интерфейс можно любой учётной записью (админ из env, читатель после регистрации,
+библиотекарь, созданный админом) на странице `/login`.
 
 ## API
 
@@ -537,66 +578,45 @@ mvn clean verify     # тесты + отчёт JaCoCo + проверка пор�
 | `LibraryApiIntegrationTest` | `@SpringBootTest` + Testcontainers | 24 | сценарии REST ЛР 3–5 |
 | `EntitiesValidationTest` | unit | 20 | инварианты сущностей |
 | `LibraryLab2Test`, `LibraryTest` | unit | 13 | классы ЛР 1–2 |
+| `WebPagesIntegrationTest` | `@SpringBootTest` + MockMvc + Testcontainers | 24 | каталог, HTMX-фрагменты, формы, PRG, конфликт версий, выдачи, «Мои книги», отчёты, напоминание при загрузке |
+| `WebSecurityIntegrationTest` | `@SpringBootTest(RANDOM_PORT)` | 9 | вход через форму, сессия, CSRF, меню по ролям, страницы 403/404, API без сессии |
+| `WebSocketIntegrationTest` | `@SpringBootTest(RANDOM_PORT)` + STOMP-клиент | 4 | `/topic/loans` после фиксации, читателю тема закрыта, личная очередь только владельцу, `/ws` без входа |
+| `DueSoonNotifierTest` | unit + Mockito | 1 | напоминание только читателю с учётной записью |
 | `JwtRolesConverterTest`, `AdminInitializerTest` | unit | 1 + 4 | роли в JWT, администратор при старте |
-| **Итого** | | **245** | |
+| **Итого** | | **283** | |
 
-Покрытие (JaCoCo): строки **84,8 %**, инструкции 84,3 %, ветви 72,2 %; порог — 60 % по
+Покрытие (JaCoCo): строки **86,1 %**, инструкции 85,8 %, ветви 73,0 %; порог — 60 % по
 инструкциям и ветвям. Отчёт: `target/site/jacoco/index.html`. Open Library в тестах не
 вызывается: `MockRestServiceServer` или Mockito.
 
 ## Сценарий проверки лабы
 
-Нужны запущенное приложение (шаг 6), `jq`, `file`, доступ к `openlibrary.org`, любая картинка
-`cover.png` (PNG или JPEG до 2 МБ) в текущей папке и переменные `ADMIN_USERNAME`/`ADMIN_PASSWORD`.
-Для задания 5 удобно запустить приложение с `APP_OVERDUE_CRON='0 * * * * *'` (отчёт каждую минуту).
+Запустите приложение (раздел «Запуск»), создайте библиотекаря и читателя (раздел «Роли»). Далее
+— в браузере, 5–10 минут:
 
-```bash
-B=localhost:8080; J='Content-Type: application/json'
-ADMIN=$(curl -s -X POST $B/api/auth/login -H "$J" \
-  -d "{\"username\":\"$ADMIN_USERNAME\",\"password\":\"$ADMIN_PASSWORD\"}" | jq -r .accessToken)
-curl -s -X POST $B/api/auth/register -H "$J" -d '{"username":"reader1","password":"Reader2026","fullName":"Читатель Один","category":"STUDENT"}' >/dev/null
-READER=$(curl -s -X POST $B/api/auth/login -H "$J" -d '{"username":"reader1","password":"Reader2026"}' | jq -r .accessToken)
-
-# Задание 4 (импорт) — добавить книгу, которую знает Open Library
-printf 'isbn;title;authors;year;copies\n978-0-13-468599-1;Effective Java;Joshua Bloch;2018;2\n' > /tmp/ej.csv
-curl -s $B/api/books/import -H "Authorization: Bearer $ADMIN" -F file=@/tmp/ej.csv          # {"added":1,"errors":[]}
-
-# Задание 1: сведения, затем повтор из кэша (в журнале одна строка «Запрос к Open Library»)
-curl -s $B/api/books/9780134685991/details | jq .
-curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' $B/api/books/9780134685991/details   # 200, миллисекунды
-curl -s -o /dev/null -w '%{http_code}\n' $B/api/books/9781111111113/details                  # 404 — нет в каталоге
-
-# Задание 2: пакет; в журнале «Пакет 3 ISBN параллельно: … мс»
-curl -s -X POST $B/api/books/details/batch -H "$J" -d '{"isbns":["9780134685991","9785446109606","bad"]}' | jq .
-
-# Задание 3: просмотры
-curl -s $B/api/books/9785446109606 >/dev/null; curl -s $B/api/books/9785446109606 >/dev/null
-curl -s $B/api/reports/views -H "Authorization: Bearer $ADMIN"                              # {"9785446109606":2}
-# гонки — тестами: mvn test -Dtest='ViewCounterRaceTest,LastCopyRaceTest'
-
-# Задание 4: обложка, 415, 413, 403
-curl -s -o /dev/null -w '%{http_code}\n' -X PUT $B/api/books/9785446109606/cover -H "Authorization: Bearer $ADMIN" -F file=@cover.png   # 204
-curl -s -o /dev/null -w '%{http_code} %{content_type}\n' $B/api/books/9785446109606/cover                                             # 200 image/png
-echo 'не картинка' > /tmp/fake.png
-curl -s -o /dev/null -w '%{http_code}\n' -X PUT $B/api/books/9785446109606/cover -H "Authorization: Bearer $ADMIN" -F "file=@/tmp/fake.png;type=image/png"  # 415
-head -c 3000000 /dev/zero > /tmp/big.png
-curl -s -o /dev/null -w '%{http_code}\n' -X PUT $B/api/books/9785446109606/cover -H "Authorization: Bearer $ADMIN" -F "file=@/tmp/big.png;type=image/png"   # 413
-curl -s -o /dev/null -w '%{http_code}\n' -X PUT $B/api/books/9785446109606/cover -H "Authorization: Bearer $READER" -F file=@cover.png                     # 403
-
-# Задание 6: миниатюра (в журнале «[cover-1] … Миниатюра обложки готова … (200x…)»)
-sleep 1; curl -s -o /tmp/small.png "$B/api/books/9785446109606/cover?size=small" && file /tmp/small.png   # … 200 x …
-
-# Задание 5: отчёт по расписанию (в журнале «[scheduling-1] Сформирован отчёт о просрочках»)
-curl -s $B/api/reports/files -H "Authorization: Bearer $ADMIN"                                            # ["overdue-ГГГГ-ММ-ДД.csv"]
-curl -sD - -o /dev/null $B/api/reports/files/overdue-$(date +%F).csv -H "Authorization: Bearer $ADMIN" | grep -i disposition
-curl -s -o /dev/null -w '%{http_code}\n' --path-as-is $B/api/reports/files/../application.properties -H "Authorization: Bearer $ADMIN"   # 400
-curl -s -o /dev/null -w '%{http_code}\n' $B/api/reports/files/..%2F..%2Fpom.xml -H "Authorization: Bearer $ADMIN"                          # 400
-
-# Доп. задание: повторы — тестом (настоящий Open Library ошибок не даёт)
-mvn test -Dtest=OpenLibraryRetryTest
-
-# Итог: mvn clean verify → 245 тестов, BUILD SUCCESS
-```
+1. **Задание 5, вход.** <http://localhost:8080/loans> без входа → перенаправление на `/login`.
+   Неверный пароль → «Неверное имя пользователя или пароль». Вход библиотекарем → каталог.
+2. **Задание 1, макет и меню.** В меню у библиотекаря «Каталог, Выдачи, Отчёты», у читателя —
+   «Каталог, Мои книги»; справа имя и «Выйти». <http://localhost:8080/nope> → страница 404.
+3. **Задания 2 и 4, каталог.** Введите в поле «Автор» «блох» — таблица обновится без перезагрузки
+   (в DevTools → Network запрос с заголовком `HX-Request`, ответ — только `<div id="books-table">`).
+   Добавьте 10+ книг (`POST /api/books/import`) — «Вперёд →» работает без перезагрузки, поиск
+   сохраняется в адресе. Откройте карточку — авторы, год, «N из M», обложка.
+4. **Задание 3, формы.** «Добавить книгу» → пустое название и год 1000 → ошибки под полями,
+   введённое сохранено. Исправьте → карточка с «Книга … добавлена»; F5 — сообщения нет.
+   Откройте «Изменить» в двух вкладках, сохраните в первой, затем во второй → «Книгу уже
+   изменил другой пользователь… Обновить страницу».
+5. **Задание 4, удаление.** «Удалить» → подтверждение → строка исчезает.
+6. **Задание 6, выдачи.** `/loans`: выдайте книгу (билет + ISBN) — обновилась только таблица,
+   сверху «Книга … выдана». Попробуйте выдать недоступную книгу — ошибка над формой.
+   «Возврат» — строка исчезла. Войдите читателем → «Мои книги».
+7. **Задание 7, WebSocket.** Откройте `/loans` в двух вкладках, выдайте книгу в одной — во второй
+   строка появится без перезагрузки.
+8. **Доп. задание.** Задайте `APP_DUE_SOON_CRON='0 * * * * *'`, выдайте читателю книгу со сроком
+   через 2 дня (категория/дата) и держите его страницу открытой — через минуту появится
+   всплывающее «Через 2 дня … нужно вернуть книгу …». Тестом:
+   `mvn test -Dtest=WebSocketIntegrationTest`.
+9. **Итог:** `mvn clean verify` → 283 теста, BUILD SUCCESS.
 
 ## Решение проблем
 
@@ -621,6 +641,10 @@ mvn test -Dtest=OpenLibraryRetryTest
 
 | Файл | О чём |
 |---|---|
+| [`docs/lab8/LAB8_COMPLETE_GUIDE.md`](docs/lab8/LAB8_COMPLETE_GUIDE.md) | полное руководство ЛР 8: по главе на задание, решения, тесты |
+| [`docs/lab8/API_EXAMPLES.md`](docs/lab8/API_EXAMPLES.md) | все эндпоинты и веб-страницы с реальными ответами |
+| [`docs/lab8/LAB8_ANSWERS.md`](docs/lab8/LAB8_ANSWERS.md) | ответы на контрольные вопросы ЛР 8 |
+| [`docs/lab8/LAB9_AGENT_HANDOFF.md`](docs/lab8/LAB9_AGENT_HANDOFF.md) | передача проекта в ЛР 9 |
 | [`docs/lab7/LAB7_COMPLETE_GUIDE.md`](docs/lab7/LAB7_COMPLETE_GUIDE.md) | полное руководство ЛР 7: по главе на задание, построчный разбор, SQL, потоки, тесты, ограничения |
 | [`docs/lab7/API_EXAMPLES.md`](docs/lab7/API_EXAMPLES.md) | все эндпоинты проекта с реальными ответами и права доступа |
 | [`docs/lab7/LAB7_ANSWERS.md`](docs/lab7/LAB7_ANSWERS.md) | ответы на контрольные вопросы ЛР 7 |
@@ -649,7 +673,8 @@ mvn test -Dtest=OpenLibraryRetryTest
 | 4 | PostgreSQL: SQL, JDBC и Spring Data JPA | [`JAVA_LAB_4`](https://github.com/Atambek07/JAVA_LAB_4) |
 | 5 | Поиск, пагинация и тестирование | [`JAVA_LAB_5`](https://github.com/Atambek07/JAVA_LAB_5) |
 | 6 | Spring Security и JWT | [`JAVA_LAB_6`](https://github.com/Atambek07/JAVA_LAB_6) |
-| **7** | **Внешние сервисы, многопоточность, файлы, фоновые задачи** | [`JAVA_LAB_7`](https://github.com/Atambek07/JAVA_LAB_7) |
+| 7 | Внешние сервисы, многопоточность, файлы, фоновые задачи | [`JAVA_LAB_7`](https://github.com/Atambek07/JAVA_LAB_7) |
+| **8** | **Веб-интерфейс Thymeleaf + HTMX, WebSocket** | [`JAVA_LAB_8`](https://github.com/Atambek07/JAVA_LAB_8) |
 
 ## Автор
 
