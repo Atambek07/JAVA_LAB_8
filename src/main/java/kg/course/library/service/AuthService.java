@@ -125,6 +125,12 @@ public class AuthService {
                 rawRefresh, refreshTtl.toSeconds());
     }
 
+    /** ЛР 8: номер билета читателя по имени пользователя веб-сессии (у LIBRARIAN/ADMIN — пусто). */
+    @Transactional(readOnly = true)
+    public java.util.Optional<String> cardNumberOf(String username) {
+        return userRepository.findByUsername(username).map(User::getCardNumber);
+    }
+
     private void requireFreeUsername(String username) {
         if (userRepository.existsByUsername(username)) {
             throw new IllegalStateException("Имя пользователя " + username + " уже занято");

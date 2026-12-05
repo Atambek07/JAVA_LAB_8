@@ -70,6 +70,7 @@ class WebPagesIntegrationTest {
 
     @AfterEach
     void removeBooks() {
+        jdbc.update("DELETE FROM users WHERE username = 'web-reader'");
         jdbc.update("DELETE FROM loans WHERE book_isbn LIKE '978990%'");
         jdbc.update("DELETE FROM book_authors WHERE book_isbn LIKE '978990%'");
         jdbc.update("DELETE FROM books WHERE isbn LIKE '978990%'");
@@ -278,6 +279,89 @@ class WebPagesIntegrationTest {
                         .param("year", "2020").param("copies", "1").param("version", "0"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("сейчас на руках 2")));
+    }
+
+    // ------------------------------------------------------------------
+    // Задание 6: выдачи, «Мои книги», отчёты
+    // ------------------------------------------------------------------
+
+    @Test
+    void loansPage_staffOnly_marksOverdue() throws Exception {
+        jdbc.update("INSERT INTO loans (book_isbn, card_number, issued_on, due_on) VALUES "
+                + "('9789900000017', 'R-00003', CURRENT_DATE - 40, CURRENT_DATE - 10)");
+
+        mockMvc.perform(get("/loans").with(LIBRARIAN))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("<h1>Выдачи</h1>"),
+                        containsString("hx-post=\"/loans\""), containsString("Тестовая книга 17"),
+                        containsString("class=\"overdue\""), containsString("просрочена"))));
+        mockMvc.perform(get("/loans").with(READER)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void htmxIssue_success_returnsTableWithNewRowAndOobNotice() throws Exception {
+        mockMvc.perform(post("/loans").header("HX-Request", "true").with(LIBRARIAN).with(csrf())
+                        .param("cardNumber", "R-00003").param("isbn", "9789900000018"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(
+                        containsString("<div id=\"loans-table\">"), containsString("Тестовая книга 18"),
+                        containsString("id=\"loan-message\" hx-swap-oob=\"true\""),
+                        containsString("выдана читателю R-00003"), not(containsString("<html")))));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM loans WHERE book_isbn = '9789900000018' AND returned_on IS NULL",
+                Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void htmxIssue_businessRuleViolation_errorAboveForm_noLoan() throws Exception {
+        // R-00002 — GUEST, лимит 1 книга
+        jdbc.update("INSERT INTO loans (book_isbn, card_number, issued_on, due_on) VALUES "
+                + "('9789900000019', 'R-00002', CURRENT_DATE, CURRENT_DATE + 7)");
+
+        mockMvc.perform(post("/loans").header("HX-Request", "true").with(LIBRARIAN).with(csrf())
+                        .param("cardNumber", "R-00002").param("isbn", "9789900000020"))
+                .andExpect(content().string(allOf(containsString("alert error"), containsString("Превышен лимит"))));
+        mockMvc.perform(post("/loans").header("HX-Request", "true").with(LIBRARIAN).with(csrf())
+                        .param("cardNumber", "R-77777").param("isbn", "9789900000020"))
+                .andExpect(content().string(containsString("не зарегистрирован")));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM loans WHERE book_isbn = '9789900000020'", Integer.class)).isZero();
+    }
+
+    @Test
+    void htmxReturn_rowDisappears() throws Exception {
+        Long id = jdbc.queryForObject("INSERT INTO loans (book_isbn, card_number, issued_on, due_on) VALUES "
+                + "('9789900000021', 'R-00003', CURRENT_DATE, CURRENT_DATE + 30) RETURNING id", Long.class);
+
+        mockMvc.perform(post("/loans/" + id + "/return").header("HX-Request", "true").with(LIBRARIAN).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("возвращена"),
+                        not(containsString("id=\"loan-" + id + "\"")))));
+        mockMvc.perform(post("/loans/" + id + "/return").header("HX-Request", "true").with(LIBRARIAN).with(csrf()))
+                .andExpect(content().string(containsString("уже возвращена")));
+    }
+
+    @Test
+    void myLoans_readerSeesOwnLoansByAccountCard() throws Exception {
+        jdbc.update("INSERT INTO users (username, password_hash, role, card_number) VALUES ('web-reader', 'x', 'READER', 'R-00001')");
+        jdbc.update("INSERT INTO loans (book_isbn, card_number, issued_on, due_on) VALUES "
+                + "('9789900000010', 'R-00001', CURRENT_DATE, CURRENT_DATE + 14), "
+                + "('9789900000011', 'R-00003', CURRENT_DATE, CURRENT_DATE + 14)");
+
+        mockMvc.perform(get("/me/loans").with(user("web-reader").roles("READER")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("<h1>Мои книги</h1>"),
+                        containsString("Билет R-00001"), containsString("Тестовая книга 10"),
+                        not(containsString("Тестовая книга 11")), containsString("на руках"))));
+        mockMvc.perform(get("/me/loans").with(LIBRARIAN)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void reportsPage_staffOnly() throws Exception {
+        mockMvc.perform(get("/reports").with(LIBRARIAN))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("Популярные книги"),
+                        containsString("Выдачи по категориям"), containsString("Отчёты о просрочках"))));
+        mockMvc.perform(get("/reports").with(READER)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/reports/files/overdue-1999-01-01.csv").with(LIBRARIAN)).andExpect(status().isNotFound());
     }
 
     private Integer viewsOf(String isbn) throws Exception {

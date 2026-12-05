@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!--/* ЛР 8, задание 6: «Мои книги» — выдачи текущего читателя и сроки возврата */-->
+<head th:replace="~{fragments/layout :: head('Мои книги')}"></head>
+<body th:hx-headers="${csrfHeaders}">
+<header th:replace="~{fragments/layout :: header}"></header>
+<main>
+    <h1>Мои книги</h1>
+    <p class="hint" th:text="'Билет ' + ${reader.cardNumber} + ' · ' + ${reader.fullName}">Билет R-00001</p>
+    <p th:if="${rows.isEmpty()}" class="hint">Вы ещё не брали книги.</p>
+    <table th:unless="${rows.isEmpty()}">
+        <thead><tr><th>Книга</th><th>Выдана</th><th>Вернуть до</th><th>Статус</th></tr></thead>
+        <tbody>
+        <tr th:each="r : ${rows}" th:classappend="${r.overdue} ? 'overdue'">
+            <td><a th:href="@{/books/{isbn}(isbn=${r.loan.book.isbn.value})}" th:text="${r.loan.book.title}">Книга</a></td>
+            <td th:text="${r.loan.issuedOn}">2026-01-01</td>
+            <td th:text="${r.loan.dueOn}">2026-01-15</td>
+            <td>
+                <span th:if="${r.loan.returnedOn}" th:text="'возвращена ' + ${r.loan.returnedOn}">возвращена</span>
+                <span th:if="${r.overdue}" class="badge overdue">просрочена</span>
+                <span th:if="${r.loan.returnedOn == null and !r.overdue}">на руках</span>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

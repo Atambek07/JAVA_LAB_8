@@ -42,6 +42,10 @@ public interface LoanRepository extends JpaRepository<Loan, Long>, JpaSpecificat
     /** ЛР 6: принадлежит ли выдача читателю (проверка @loanSecurity.isOwner). */
     boolean existsByIdAndReaderCardNumber(Long id, String cardNumber);
 
+    /** ЛР 8: все активные выдачи, ближайший срок сверху (страница /loans). */
+    @EntityGraph(attributePaths = {"book", "reader"})
+    List<Loan> findByReturnedOnIsNullOrderByDueOnAscIdAsc();
+
     /** Активные выдачи читателя. */
     @EntityGraph(attributePaths = {"book", "reader"})
     List<Loan> findByReaderCardNumberAndReturnedOnIsNull(String cardNumber);

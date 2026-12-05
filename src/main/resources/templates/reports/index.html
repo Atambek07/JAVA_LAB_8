@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!--/* ЛР 8: отчёты для библиотекаря и администратора (данные ЛР 4–7) */-->
+<head th:replace="~{fragments/layout :: head('Отчёты')}"></head>
+<body th:hx-headers="${csrfHeaders}">
+<header th:replace="~{fragments/layout :: header}"></header>
+<main>
+    <h1>Отчёты</h1>
+
+    <h2>Популярные книги</h2>
+    <p th:if="${top.isEmpty()}" class="hint">Выдач ещё не было.</p>
+    <table th:unless="${top.isEmpty()}">
+        <thead><tr><th>Книга</th><th>Выдач</th></tr></thead>
+        <tbody><tr th:each="s : ${top}"><td th:text="${s.title}">Книга</td><td th:text="${s.loans}">3</td></tr></tbody>
+    </table>
+
+    <h2>Выдачи по категориям читателей</h2>
+    <table>
+        <thead><tr><th>Категория</th><th>Выдач</th></tr></thead>
+        <tbody><tr th:each="e : ${byCategory}"><td th:text="${e.key}">STUDENT</td><td th:text="${e.value}">2</td></tr></tbody>
+    </table>
+
+    <h2>Просмотры карточек</h2>
+    <p th:if="${views.isEmpty()}" class="hint">Просмотров с момента запуска нет.</p>
+    <table th:unless="${views.isEmpty()}">
+        <thead><tr><th>ISBN</th><th>Просмотров</th></tr></thead>
+        <tbody><tr th:each="e : ${views}"><td><a th:href="@{/books/{isbn}(isbn=${e.key})}" th:text="${e.key}">978…</a></td>
+            <td th:text="${e.value}">1</td></tr></tbody>
+    </table>
+
+    <h2>Отчёты о просрочках (CSV)</h2>
+    <p th:if="${files.isEmpty()}" class="hint">Файлов пока нет — отчёт формируется ежедневно по расписанию.</p>
+    <ul th:unless="${files.isEmpty()}">
+        <li th:each="f : ${files}"><a th:href="@{/reports/files/{name}(name=${f})}" th:text="${f}">overdue.csv</a></li>
+    </ul>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

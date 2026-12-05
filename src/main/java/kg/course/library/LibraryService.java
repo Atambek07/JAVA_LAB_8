@@ -257,6 +257,12 @@ public class LibraryService {
         return loanRepository.findByReaderCardNumberOrderByIssuedOnDescIdDesc(cardNumber);
     }
 
+    /** ЛР 8: все активные выдачи (таблица страницы /loans). */
+    @Transactional(readOnly = true)
+    public List<Loan> allActiveLoans() {
+        return loanRepository.findByReturnedOnIsNullOrderByDueOnAscIdAsc();
+    }
+
     /** Выдача книги читателю (пять проверок, одна транзакция). */
     @PreAuthorize(STAFF)
     @Transactional

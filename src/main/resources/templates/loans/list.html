@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!--/* ЛР 8, задание 6: выдачи — форма выдачи, таблица активных выдач, возврат; всё через HTMX */-->
+<head th:replace="~{fragments/layout :: head('Выдачи')}"></head>
+<body th:hx-headers="${csrfHeaders}">
+<header th:replace="~{fragments/layout :: header}"></header>
+<main>
+    <h1>Выдачи</h1>
+    <!--/* сюда сервер кладёт сообщение out-of-band (hx-swap-oob) вместе с новой таблицей */-->
+    <div id="loan-message"></div>
+
+    <form class="form" th:hx-post="@{/loans}" hx-target="#loans-table" hx-swap="outerHTML">
+        <div class="form-row">
+            <label>Номер билета <input type="text" name="cardNumber" placeholder="R-00001" required></label>
+            <label>ISBN <input type="text" name="isbn" placeholder="978-5-4461-0914-9" required></label>
+            <button type="submit" class="button primary">Выдать</button>
+        </div>
+    </form>
+    <h2>Активные выдачи</h2>
+
+    <div id="loans-table" th:fragment="table">
+        <!--/* сообщение операции — в блок над формой (out-of-band), сама форма не меняется */-->
+        <div id="loan-message" hx-swap-oob="true" th:if="${error != null or notice != null}">
+            <div class="alert error" th:if="${error}" th:text="${error}">Ошибка</div>
+            <div class="alert success" th:if="${notice}" th:text="${notice}">Готово</div>
+        </div>
+        <p th:if="${rows.isEmpty()}" class="hint">Активных выдач нет.</p>
+        <table th:unless="${rows.isEmpty()}">
+            <thead>
+            <tr><th>№</th><th>Книга</th><th>Читатель</th><th>Выдана</th><th>Срок</th><th></th></tr>
+            </thead>
+            <tbody>
+            <tr th:each="r : ${rows}" th:classappend="${r.overdue} ? 'overdue'" th:id="'loan-' + ${r.loan.id}">
+                <td th:text="${r.loan.id}">1</td>
+                <td><a th:href="@{/books/{isbn}(isbn=${r.loan.book.isbn.value})}" th:text="${r.loan.book.title}">Книга</a></td>
+                <td th:text="${r.loan.reader.cardNumber} + ' · ' + ${r.loan.reader.fullName}">R-00001 · Имя</td>
+                <td th:text="${r.loan.issuedOn}">2026-01-01</td>
+                <td><span th:text="${r.loan.dueOn}">2026-01-15</span>
+                    <span class="badge overdue" th:if="${r.overdue}">просрочена</span></td>
+                <td><button class="button small" th:hx-post="@{/loans/{id}/return(id=${r.loan.id})}"
+                            hx-target="#loans-table" hx-swap="outerHTML">Возврат</button></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>
