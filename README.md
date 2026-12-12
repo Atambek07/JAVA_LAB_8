@@ -643,7 +643,8 @@ mvn clean verify     # тесты + отчёт JaCoCo + проверка пор�
 
 | Файл | О чём |
 |---|---|
-| [`docs/lab8/LAB8_DEFENSE.md`](docs/lab8/LAB8_DEFENSE.md) | **как защитить ЛР 8**: суть простыми словами, как работает каждое задание, план показа, вопросы преподавателя с ответами |
+| [`docs/lab8/LAB8_DEFENSE.md`](docs/lab8/LAB8_DEFENSE.md) | **как защитить ЛР 8**: теория с нуля, как работает каждое задание по шагам, план показа, вопросы преподавателя с ответами |
+| [`docs/lab8/HTMX_GUIDE.md`](docs/lab8/HTMX_GUIDE.md) | веб-интерфейс Thymeleaf + HTMX с нуля: теория, каждый атрибут `hx-*`, HTTP-запросы по шагам, CSRF, WebSocket, вопросы на защите |
 | [`docs/lab8/LAB8_COMPLETE_GUIDE.md`](docs/lab8/LAB8_COMPLETE_GUIDE.md) | полное руководство ЛР 8: по главе на задание, решения, тесты |
 | [`docs/lab8/API_EXAMPLES.md`](docs/lab8/API_EXAMPLES.md) | все эндпоинты и веб-страницы с реальными ответами |
 | [`docs/lab8/LAB8_ANSWERS.md`](docs/lab8/LAB8_ANSWERS.md) | ответы на контрольные вопросы ЛР 8 |
