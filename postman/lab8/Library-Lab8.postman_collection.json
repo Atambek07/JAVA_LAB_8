@@ -1,0 +1,2802 @@
+{
+  "info": {
+    "name": "Library — ЛР 8 (задания 1–7 + доп.)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Запросы по заданиям ЛР 8. Приложение ЛР 8 на http://localhost:8088 (окружение «Library Lab8 local»). Веб-страницы работают через сессию: Postman сам хранит cookie JSESSIONID, а CSRF-токен из каждой HTML-страницы (meta _csrf или скрытое поле) скрипт коллекции кладёт в переменную csrf. Bearer {{adminToken}} задан на уровне коллекции и уходит с каждым запросом: API-цепочка (/api/**) его проверяет, веб-цепочка не смотрит на него, ей нужна сессия. Запускать целиком (Run collection) с папки «0. Подготовка»."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{adminToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "exec": [
+          "if (!pm.collectionVariables.get('runId') || pm.info.requestName.startsWith('00')) {",
+          "  pm.collectionVariables.set('runId', String(Date.now() % 100000).padStart(5, '0'));",
+          "}"
+        ],
+        "type": "text/javascript"
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "exec": [
+          "// CSRF-токен из любой HTML-страницы: <meta name=\"_csrf\"> или скрытое поле формы входа",
+          "const html = pm.response.text();",
+          "const m = html.match(/<meta name=\"_csrf\" content=\"([^\"]+)\"/) || html.match(/name=\"_csrf\" value=\"([^\"]+)\"/);",
+          "if (m) pm.collectionVariables.set('csrf', m[1]);"
+        ],
+        "type": "text/javascript"
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "readerToken",
+      "value": ""
+    },
+    {
+      "key": "readerCard",
+      "value": ""
+    },
+    {
+      "key": "csrf",
+      "value": ""
+    },
+    {
+      "key": "loanIsbn",
+      "value": ""
+    },
+    {
+      "key": "bookIsbn",
+      "value": ""
+    },
+    {
+      "key": "delIsbn",
+      "value": ""
+    },
+    {
+      "key": "newIsbn",
+      "value": ""
+    },
+    {
+      "key": "version",
+      "value": ""
+    },
+    {
+      "key": "loanId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Подготовка",
+      "description": "Через REST API (Bearer): токен админа, читатель, книги для выдачи и удаления. Затем вход в веб-интерфейс формой под админом.",
+      "item": [
+        {
+          "name": "00 API: вход админа",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "Токен ADMIN для запросов к /api/** (логин и пароль из окружения).",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{adminUsername}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('adminToken', pm.response.json().accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "01 API: регистрация читателя",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/register",
+            "description": "Читатель для страниц /me/loans и выдач.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"lab8_{{runId}}\",\n  \"password\": \"Reader12345\",\n  \"fullName\": \"Читатель ЛР8\",\n  \"category\": \"STUDENT\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('readerCard', pm.response.json().cardNumber);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 API: вход читателя",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "Токен READER: по нему узнаём номер выдачи через /api/me/loans.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"lab8_{{runId}}\",\n  \"password\": \"Reader12345\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('readerToken', pm.response.json().accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 API: книга с 1 экземпляром (для выдач)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/books",
+            "description": "Уникальный ISBN на прогон.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isbn\": \"{{loanIsbn}}\",\n  \"title\": \"Единственный экземпляр {{runId}}\",\n  \"authors\": [\n    \"Автор ЛР8\"\n  ],\n  \"year\": 2024,\n  \"copies\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set('loanIsbn', '9788' + pm.collectionVariables.get('runId') + String(Math.floor(Math.random()*10000)).padStart(4,'0'));"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 API: книга с 2 экземплярами (для карточки и «Моих книг»)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/books",
+            "description": "Её же читатель возьмёт и оставит у себя.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isbn\": \"{{bookIsbn}}\",\n  \"title\": \"Карточка ЛР8 {{runId}}\",\n  \"authors\": [\n    \"Иванов И.\",\n    \"Петров П.\"\n  ],\n  \"year\": 2021,\n  \"copies\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set('bookIsbn', '9787' + pm.collectionVariables.get('runId') + String(Math.floor(Math.random()*10000)).padStart(4,'0'));"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 API: книга на удаление",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/books",
+            "description": "Удалим её кнопкой hx-delete в задании 4.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isbn\": \"{{delIsbn}}\",\n  \"title\": \"На удаление {{runId}}\",\n  \"authors\": [\n    \"Автор ЛР8\"\n  ],\n  \"year\": 2020,\n  \"copies\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set('delIsbn', '9786' + pm.collectionVariables.get('runId') + String(Math.floor(Math.random()*10000)).padStart(4,'0'));"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 API: обложка для карточки",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/api/books/{{bookIsbn}}/cover",
+            "description": "PNG 400×300 (файл cover.png в рабочей папке Postman). Карточка книги покажет её в задании 2.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "cover.png"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 204', () => pm.expect(pm.response.code).to.be.oneOf([204]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07a Страница входа",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "Берём CSRF-токен перед входом."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Вход</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Вход</h1>\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "07b Вход с неверным паролем → /login?error",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "Неверный пароль: 302 обратно на /login?error, сессия не аутентифицирована. Редирект не проходим, чтобы увидеть Location.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}"
+                },
+                {
+                  "key": "password",
+                  "value": "wrong-password"
+                },
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('редирект на /login?error', () => pm.expect(pm.response.headers.get('Location') || '').to.include('/login?error'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "08a Страница входа (CSRF для админ)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "Страница /login. Скрытое поле _csrf сохраняется в переменную csrf скриптом коллекции."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Вход</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Вход</h1>\"));",
+                  "pm.test('есть «name=\"_csrf\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"_csrf\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "08b Вход формой: админ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "formLogin: username/password/_csrf (application/x-www-form-urlencoded). Успех — 302 (не на /login?error) и новая сессия (cookie JSESSIONID меняется: защита от фиксации сессии). Редирект не проходим: Spring вернул бы на последнюю закрытую страницу. Дальше все страницы открываются от имени админа.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}"
+                },
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('вход успешен (не /login?error)', () => pm.expect(pm.response.headers.get('Location')).to.not.include('error'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "08c Каталог после входа (админ)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Страница уже в новой сессии; отсюда скрипт коллекции берёт новый CSRF-токен."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Каталог</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Каталог</h1>\"));",
+                  "pm.test('есть «action=\"/logout\"»', () => pm.expect(pm.response.text()).to.include(\"action=\\\"/logout\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Задание 1. Шаблоны и общий макет",
+      "description": "templates/fragments/layout.html: head, header (меню), footer подключаются через th:replace на всех страницах. Пункты меню зависят от роли (sec:authorize). Страницы ошибок — templates/error/403.html, 404.html, 500.html.",
+      "item": [
+        {
+          "name": "1.1 Каталог: шапка, меню админа, подвал",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Меню админа: «Каталог», «Выдачи», «Отчёты», имя пользователя и кнопка «Выйти»; пункта «Мои книги» нет (он только у READER)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «class=\"site-header\"»', () => pm.expect(pm.response.text()).to.include(\"class=\\\"site-header\\\"\"));",
+                  "pm.test('есть «class=\"site-footer\"»', () => pm.expect(pm.response.text()).to.include(\"class=\\\"site-footer\\\"\"));",
+                  "pm.test('есть «>Каталог<»', () => pm.expect(pm.response.text()).to.include(\">Каталог<\"));",
+                  "pm.test('есть «>Выдачи<»', () => pm.expect(pm.response.text()).to.include(\">Выдачи<\"));",
+                  "pm.test('есть «>Отчёты<»', () => pm.expect(pm.response.text()).to.include(\">Отчёты<\"));",
+                  "pm.test('есть «action=\"/logout\"»', () => pm.expect(pm.response.text()).to.include(\"action=\\\"/logout\\\"\"));",
+                  "pm.test('нет «>Мои книги<»', () => pm.expect(pm.response.text()).to.not.include(\">Мои книги<\"));",
+                  "pm.test('в шапке имя пользователя', () => pm.expect(pm.response.text()).to.include(pm.environment.get('adminUsername')));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.2 Тот же макет на другой странице",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/reports",
+            "description": "Страница отчётов собрана из тех же фрагментов: шапка и подвал совпадают."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Отчёты</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Отчёты</h1>\"));",
+                  "pm.test('есть «class=\"site-header\"»', () => pm.expect(pm.response.text()).to.include(\"class=\\\"site-header\\\"\"));",
+                  "pm.test('есть «class=\"site-footer\"»', () => pm.expect(pm.response.text()).to.include(\"class=\\\"site-footer\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.3 Несуществующая книга → страница 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/9789999999990",
+            "description": "BookNotFoundException → templates/error/404.html «Страница не найдена» со статусом 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 404', () => pm.expect(pm.response.code).to.be.oneOf([404]));",
+                  "pm.test('есть «Страница не найдена»', () => pm.expect(pm.response.text()).to.include(\"Страница не найдена\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.4 Аноним видит только «Каталог»",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Без cookie (disableCookies): каталог открыт всем, но пунктов «Выдачи», «Отчёты», «Мои книги» нет, вместо «Выйти» — «Войти»."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Каталог</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Каталог</h1>\"));",
+                  "pm.test('нет «>Выдачи<»', () => pm.expect(pm.response.text()).to.not.include(\">Выдачи<\"));",
+                  "pm.test('нет «>Отчёты<»', () => pm.expect(pm.response.text()).to.not.include(\">Отчёты<\"));",
+                  "pm.test('нет «>Мои книги<»', () => pm.expect(pm.response.text()).to.not.include(\">Мои книги<\"));",
+                  "pm.test('нет «action=\"/logout\"»', () => pm.expect(pm.response.text()).to.not.include(\"action=\\\"/logout\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "Задание 2. Каталог книг",
+      "description": "CatalogPageController (@Controller): GET /books — таблица, 10 книг на странице, поиск по названию и автору; GET /books/{isbn} — карточка.",
+      "item": [
+        {
+          "name": "2.1 Первая страница каталога",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Не более 10 строк, ссылки на страницы несут параметры поиска (title, author)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «id=\"books-table\"»', () => pm.expect(pm.response.text()).to.include(\"id=\\\"books-table\\\"\"));",
+                  "const rows = (pm.response.text().match(/<tr id=\"book-/g) || []).length;",
+                  "pm.test(`строк на странице ${rows} ≤ 10`, () => pm.expect(rows).to.be.within(1, 10));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.2 Поиск по названию сохраняется в ссылках страниц",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books?title=%D0%9A%D0%B0%D1%80%D1%82%D0%BE%D1%87%D0%BA%D0%B0%20%D0%9B%D0%A08%20{{runId}}",
+            "description": "title=«Карточка ЛР8 <runId>»: находится ровно наша книга; значение остаётся в поле поиска (th:value)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('найдена книга bookIsbn', () => pm.expect(pm.response.text()).to.include('book-' + pm.collectionVariables.get('bookIsbn')));",
+                  "pm.test('ровно одна строка', () => pm.expect((pm.response.text().match(/<tr id=\"book-/g) || []).length).to.eql(1));",
+                  "pm.test('значение поиска в поле', () => pm.expect(pm.response.text()).to.include('value=\"Карточка ЛР8 ' + pm.collectionVariables.get('runId') + '\"'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.3 Поиск по автору",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books?author=%D0%9F%D0%B5%D1%82%D1%80%D0%BE%D0%B2",
+            "description": "author=«Петров»: в результатах наша книга (у неё два автора)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('найдена книга bookIsbn', () => pm.expect(pm.response.text()).to.include('book-' + pm.collectionVariables.get('bookIsbn')));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.4 Вторая страница: параметры поиска в ссылках",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books?page=1&title=&author=",
+            "description": "Ссылки пагинации собраны как /books?page=N&title=…&author=…, поиск не теряется."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «title=&amp;author=»', () => pm.expect(pm.response.text()).to.include(\"title=&amp;author=\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.5 Карточка книги",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{bookIsbn}}",
+            "description": "Название, авторы, год, свободные экземпляры (2) и обложка (<img> на /api/books/{isbn}/cover?size=small)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «Карточка ЛР8»', () => pm.expect(pm.response.text()).to.include(\"Карточка ЛР8\"));",
+                  "pm.test('есть «Иванов И.»', () => pm.expect(pm.response.text()).to.include(\"Иванов И.\"));",
+                  "pm.test('есть «Петров П.»', () => pm.expect(pm.response.text()).to.include(\"Петров П.\"));",
+                  "pm.test('есть «2021»', () => pm.expect(pm.response.text()).to.include(\"2021\"));",
+                  "pm.test('есть «/cover?size=small»', () => pm.expect(pm.response.text()).to.include(\"/cover?size=small\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Задание 3. Формы",
+      "description": "BookFormPageController: /books/new и /books/{isbn}/edit (LIBRARIAN, ADMIN). th:object + th:field, @Valid, ошибки под полями (th:errors), Post/Redirect/Get с flash-сообщением, конфликт @Version — сообщение на форме.",
+      "item": [
+        {
+          "name": "3.1 Форма новой книги",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/new",
+            "description": "Пустая форма с полями isbn, title, authors, year, copies."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «Новая книга»', () => pm.expect(pm.response.text()).to.include(\"Новая книга\"));",
+                  "pm.test('есть «name=\"isbn\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"isbn\\\"\"));",
+                  "pm.test('есть «name=\"title\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"title\\\"\"));",
+                  "pm.test('есть «name=\"authors\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"authors\\\"\"));",
+                  "pm.test('есть «name=\"year\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"year\\\"\"));",
+                  "pm.test('есть «name=\"copies\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"copies\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.2 Ошибки валидации под полями, значения сохранены",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/new",
+            "description": "Пустое название и год 3000: форма возвращается (200, не редирект) с текстами ошибок под полями; введённые ISBN и авторы остались в полях.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "isbn",
+                  "value": "{{newIsbn}}"
+                },
+                {
+                  "key": "title",
+                  "value": ""
+                },
+                {
+                  "key": "authors",
+                  "value": "Сохранённый Автор"
+                },
+                {
+                  "key": "year",
+                  "value": "3000"
+                },
+                {
+                  "key": "copies",
+                  "value": "1"
+                },
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set('newIsbn', '9785' + pm.collectionVariables.get('runId') + String(Math.floor(Math.random()*10000)).padStart(4,'0'));"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «Укажите название»', () => pm.expect(pm.response.text()).to.include(\"Укажите название\"));",
+                  "pm.test('есть «Год не позже 2100»', () => pm.expect(pm.response.text()).to.include(\"Год не позже 2100\"));",
+                  "pm.test('есть «Сохранённый Автор»', () => pm.expect(pm.response.text()).to.include(\"Сохранённый Автор\"));",
+                  "pm.test('есть «class=\"field-error\"»', () => pm.expect(pm.response.text()).to.include(\"class=\\\"field-error\\\"\"));",
+                  "pm.test('ISBN остался в поле', () => pm.expect(pm.response.text()).to.include(pm.collectionVariables.get('newIsbn')));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.3 Успешная отправка → 302 на карточку (PRG)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/new",
+            "description": "Post/Redirect/Get: после сохранения 302 на /books/{isbn}; обновление страницы не отправит форму повторно.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "isbn",
+                  "value": "{{newIsbn}}"
+                },
+                {
+                  "key": "title",
+                  "value": "Новая из формы {{runId}}"
+                },
+                {
+                  "key": "authors",
+                  "value": "Сидоров С."
+                },
+                {
+                  "key": "year",
+                  "value": "2023"
+                },
+                {
+                  "key": "copies",
+                  "value": "2"
+                },
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('Location на карточку', () => pm.expect(pm.response.headers.get('Location')).to.include('/books/' + pm.collectionVariables.get('newIsbn')));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "3.4 Flash-сообщение на карточке",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{newIsbn}}",
+            "description": "RedirectAttributes.addFlashAttribute: сообщение «Книга … добавлена» есть при первом показе."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «добавлена»', () => pm.expect(pm.response.text()).to.include(\"добавлена\"));",
+                  "pm.test('есть «class=\"alert success\"»', () => pm.expect(pm.response.text()).to.include(\"class=\\\"alert success\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.5 Повторный показ — сообщения нет",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{newIsbn}}",
+            "description": "Flash-атрибут живёт один запрос."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('нет «добавлена»', () => pm.expect(pm.response.text()).to.not.include(\"добавлена\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.6 Дубликат ISBN → ошибка под полем",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/new",
+            "description": "Книга с таким ISBN уже есть: форма с ошибкой, не 500.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "isbn",
+                  "value": "{{newIsbn}}"
+                },
+                {
+                  "key": "title",
+                  "value": "Дубль"
+                },
+                {
+                  "key": "authors",
+                  "value": "Кто-то"
+                },
+                {
+                  "key": "year",
+                  "value": "2023"
+                },
+                {
+                  "key": "copies",
+                  "value": "1"
+                },
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «уже есть в каталоге»', () => pm.expect(pm.response.text()).to.include(\"уже есть в каталоге\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.7 Форма редактирования: версия в скрытом поле",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{newIsbn}}/edit",
+            "description": "Поля заполнены данными книги, version (@Version из ЛР 5) — скрытое поле. Запоминаем его."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «Изменение книги»', () => pm.expect(pm.response.text()).to.include(\"Изменение книги\"));",
+                  "pm.test('есть «Новая из формы»', () => pm.expect(pm.response.text()).to.include(\"Новая из формы\"));",
+                  "const v = pm.response.text().match(/name=\"version\" value=\"(\\d+)\"/);",
+                  "pm.test('есть скрытое поле version', () => pm.expect(v).to.not.be.null);",
+                  "pm.collectionVariables.set('version', v[1]);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.8 Сохранение изменений → 302 и flash",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{newIsbn}}/edit",
+            "description": "Отправляем с текущей версией: книга сохраняется, version в БД растёт на 1.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "title",
+                  "value": "Изменена {{runId}}"
+                },
+                {
+                  "key": "authors",
+                  "value": "Сидоров С."
+                },
+                {
+                  "key": "year",
+                  "value": "2024"
+                },
+                {
+                  "key": "copies",
+                  "value": "3"
+                },
+                {
+                  "key": "version",
+                  "value": "{{version}}"
+                },
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('Location на карточку', () => pm.expect(pm.response.headers.get('Location')).to.include('/books/' + pm.collectionVariables.get('newIsbn')));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "3.9 Устаревшая версия → сообщение о конфликте",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{newIsbn}}/edit",
+            "description": "Та же старая version (как будто вторая вкладка): ObjectOptimisticLockingFailureException → форма с текстом «…изменил другой пользователь. Обновите страницу…».",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "title",
+                  "value": "Конфликт {{runId}}"
+                },
+                {
+                  "key": "authors",
+                  "value": "Сидоров С."
+                },
+                {
+                  "key": "year",
+                  "value": "2025"
+                },
+                {
+                  "key": "copies",
+                  "value": "4"
+                },
+                {
+                  "key": "version",
+                  "value": "{{version}}"
+                },
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «изменил другой пользователь»', () => pm.expect(pm.response.text()).to.include(\"изменил другой пользователь\"));",
+                  "pm.test('есть «Обновите страницу»', () => pm.expect(pm.response.text()).to.include(\"Обновите страницу\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Задание 4. Частичное обновление страницы (HTMX 2)",
+      "description": "Поле поиска: hx-get=/books, hx-trigger=\"keyup changed delay:300ms\", hx-target=#books-table. Контроллер по заголовку HX-Request отдаёт только фрагмент books/list :: table. Удаление — кнопка hx-delete + hx-confirm, CSRF уходит в заголовке из hx-headers на <body>.",
+      "item": [
+        {
+          "name": "4.1 Страница подключает HTMX и атрибуты поиска",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Полная страница: скрипт htmx.min.js (webjar), hx-get/hx-trigger/hx-target на полях поиска, hx-headers с CSRF на <body>."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «htmx.min.js»', () => pm.expect(pm.response.text()).to.include(\"htmx.min.js\"));",
+                  "pm.test('есть «hx-get=\"/books\"»', () => pm.expect(pm.response.text()).to.include(\"hx-get=\\\"/books\\\"\"));",
+                  "pm.test('есть «keyup changed delay:300ms»', () => pm.expect(pm.response.text()).to.include(\"keyup changed delay:300ms\"));",
+                  "pm.test('есть «hx-target=\"#books-table\"»', () => pm.expect(pm.response.text()).to.include(\"hx-target=\\\"#books-table\\\"\"));",
+                  "pm.test('есть «hx-headers=»', () => pm.expect(pm.response.text()).to.include(\"hx-headers=\"));",
+                  "pm.test('есть «X-CSRF-TOKEN»', () => pm.expect(pm.response.text()).to.include(\"X-CSRF-TOKEN\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.2 HX-Request → только фрагмент таблицы",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books?title=%D0%9A%D0%B0%D1%80%D1%82%D0%BE%D1%87%D0%BA%D0%B0",
+            "description": "Так HTMX ищет при вводе: в ответе только <div id=\"books-table\">…</div>, без <html>, шапки и подвала."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('ответ начинается с блока таблицы', () => pm.expect(pm.response.text().trim()).to.match(/^<div id=\"books-table\">/));",
+                  "pm.test('нет «<html»', () => pm.expect(pm.response.text()).to.not.include(\"<html\"));",
+                  "pm.test('нет «class=\"site-header\"»', () => pm.expect(pm.response.text()).to.not.include(\"class=\\\"site-header\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.3 Пагинация через HTMX — тоже фрагмент",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books?page=1&title=&author=",
+            "description": "Ссылки страниц имеют hx-get: переход по страницам меняет только таблицу."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «id=\"books-table\"»', () => pm.expect(pm.response.text()).to.include(\"id=\\\"books-table\\\"\"));",
+                  "pm.test('нет «<html»', () => pm.expect(pm.response.text()).to.not.include(\"<html\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.4 Без HX-Request — полная страница",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books?title=%D0%9A%D0%B0%D1%80%D1%82%D0%BE%D1%87%D0%BA%D0%B0",
+            "description": "Тот же адрес без заголовка: вся страница с макетом (например, при прямом заходе по ссылке)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<html»', () => pm.expect(pm.response.text()).to.include(\"<html\"));",
+                  "pm.test('есть «class=\"site-header\"»', () => pm.expect(pm.response.text()).to.include(\"class=\\\"site-header\\\"\"));",
+                  "pm.test('есть «id=\"books-table\"»', () => pm.expect(pm.response.text()).to.include(\"id=\\\"books-table\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.5 В строке есть кнопка hx-delete с hx-confirm",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books?title=%D0%9D%D0%B0%20%D1%83%D0%B4%D0%B0%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5%20{{runId}}",
+            "description": "Поиск «На удаление <runId>»: строка книги с кнопкой удаления и подтверждением."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('hx-delete на книгу', () => pm.expect(pm.response.text()).to.include('hx-delete=\"/books/' + pm.collectionVariables.get('delIsbn') + '\"'));",
+                  "pm.test('есть «hx-confirm=»', () => pm.expect(pm.response.text()).to.include(\"hx-confirm=\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.6 DELETE без CSRF → 403",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{delIsbn}}",
+            "description": "Веб-цепочка с включённым CSRF: запрос без X-CSRF-TOKEN отклоняется, книга остаётся."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.7 Удаление кнопкой hx-delete → пустой ответ 200",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrf}}"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{delIsbn}}",
+            "description": "С CSRF-заголовком: книга удалена, ответ пустой — HTMX заменяет строку (outerHTML) пустотой, и она исчезает из таблицы."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('тело пустое', () => pm.expect(pm.response.text().trim()).to.eql(''));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.8 Удалённой книги нет → 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{delIsbn}}",
+            "description": "Карточка удалённой книги — страница 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 404', () => pm.expect(pm.response.code).to.be.oneOf([404]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Задание 5. Безопасность веб-интерфейса",
+      "description": "Две SecurityFilterChain в SecurityConfig: API-цепочка @Order(1) с securityMatcher(\"/api/**\") — JWT, без сессий и CSRF; веб-цепочка @Order(2) — formLogin (/login), logout, сессия, CSRF включён. Правила доступа — как в ЛР 6. Здесь же переключаемся на читателя (выход и вход формой).",
+      "item": [
+        {
+          "name": "5.1 Аноним на /loans → редирект на /login",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/loans",
+            "description": "Без сессии (disableCookies) закрытая страница отправляет на форму входа (302), а не отдаёт 401.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('редирект на /login', () => pm.expect(pm.response.headers.get('Location') || '').to.include('/login'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false,
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "5.2 API-цепочка не видит сессию: /api/loans без токена → 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/loans",
+            "description": "Та же cookie сессии админа, но без Bearer: /api/** обслуживает API-цепочка (STATELESS), ей нужен JWT → 401 ProblemDetail.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 401', () => pm.expect(pm.response.code).to.be.oneOf([401]));",
+                  "pm.test('ProblemDetail', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('problem+json'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.3 API без CSRF, но с Bearer → работает",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/books/{{bookIsbn}}",
+            "description": "API-цепочка: CSRF выключен, аутентификация по Bearer {{adminToken}} (унаследован от коллекции)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('JSON книги', () => pm.expect(pm.response.json().isbn).to.eql(pm.collectionVariables.get('bookIsbn')));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.4 Админ видит кнопки управления",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Библиотекарь/админ: ссылка «Добавить книгу» и кнопки удаления в строках."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «href=\"/books/new\"»', () => pm.expect(pm.response.text()).to.include(\"href=\\\"/books/new\\\"\"));",
+                  "pm.test('есть «hx-delete=»', () => pm.expect(pm.response.text()).to.include(\"hx-delete=\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.5 Выход без CSRF → 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/logout",
+            "description": "POST /logout тоже защищён CSRF."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "5.6 Выход (POST /logout с CSRF)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/logout",
+            "description": "Сессия закрыта: 302 на /login?logout.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('редирект на /login?logout', () => pm.expect(pm.response.headers.get('Location') || '').to.include('/login?logout'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "5.7 После выхода /loans снова недоступна",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/loans",
+            "description": "Старая cookie больше не аутентифицирует: 302 на /login."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('редирект на /login', () => pm.expect(pm.response.headers.get('Location') || '').to.include('/login'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "5.8a Страница входа (CSRF для читатель)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "Страница /login. Скрытое поле _csrf сохраняется в переменную csrf скриптом коллекции."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Вход</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Вход</h1>\"));",
+                  "pm.test('есть «name=\"_csrf\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"_csrf\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.8b Вход формой: читатель",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "formLogin: username/password/_csrf (application/x-www-form-urlencoded). Успех — 302 (не на /login?error) и новая сессия (cookie JSESSIONID меняется: защита от фиксации сессии). Редирект не проходим: Spring вернул бы на последнюю закрытую страницу. Читатель создан в «0. Подготовка».",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "lab8_{{runId}}"
+                },
+                {
+                  "key": "password",
+                  "value": "Reader12345"
+                },
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('вход успешен (не /login?error)', () => pm.expect(pm.response.headers.get('Location')).to.not.include('error'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "5.8c Каталог после входа (читатель)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Страница уже в новой сессии; отсюда скрипт коллекции берёт новый CSRF-токен."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Каталог</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Каталог</h1>\"));",
+                  "pm.test('есть «action=\"/logout\"»', () => pm.expect(pm.response.text()).to.include(\"action=\\\"/logout\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.9 Меню читателя",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "У READER: «Каталог» и «Мои книги»; нет «Выдачи», «Отчёты», ссылки «Добавить книгу» и кнопок удаления."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «>Мои книги<»', () => pm.expect(pm.response.text()).to.include(\">Мои книги<\"));",
+                  "pm.test('нет «>Выдачи<»', () => pm.expect(pm.response.text()).to.not.include(\">Выдачи<\"));",
+                  "pm.test('нет «>Отчёты<»', () => pm.expect(pm.response.text()).to.not.include(\">Отчёты<\"));",
+                  "pm.test('нет «href=\"/books/new\"»', () => pm.expect(pm.response.text()).to.not.include(\"href=\\\"/books/new\\\"\"));",
+                  "pm.test('нет «hx-delete=»', () => pm.expect(pm.response.text()).to.not.include(\"hx-delete=\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.10 Читатель на /loans → страница 403",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/loans",
+            "description": "Прямой заход на недоступную страницу: templates/error/403.html."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));",
+                  "pm.test('есть «Доступ запрещён»', () => pm.expect(pm.response.text()).to.include(\"Доступ запрещён\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.11 Читатель на /books/new → 403",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/new",
+            "description": "Форма книги только для LIBRARIAN и ADMIN."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));",
+                  "pm.test('есть «Доступ запрещён»', () => pm.expect(pm.response.text()).to.include(\"Доступ запрещён\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.12 Читатель удаляет книгу (с CSRF) → 403",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrf}}"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{bookIsbn}}",
+            "description": "CSRF верный, но роль READER: доступ запрещён, книга не удалена."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.13 Читатель на /reports → 403",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/reports",
+            "description": "Отчёты только для LIBRARIAN и ADMIN."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Задание 6. Страница выдач",
+      "description": "GET /loans (библиотекарь/админ): форма выдачи, таблица активных выдач с отметкой просрочки, кнопка «Возврат». Выдача и возврат — HTMX (hx-post), в ответ только фрагмент loans/list :: table, ошибки бизнес-правил — над формой (hx-swap-oob). GET /me/loans — выдачи читателя со сроками.",
+      "item": [
+        {
+          "name": "6.1 Читатель: «Мои книги» пока пусто",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/me/loans",
+            "description": "Сессия читателя из задания 5. Активных выдач ещё нет."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Мои книги</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Мои книги</h1>\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.2a Страница входа (CSRF для админ)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "Страница /login. Скрытое поле _csrf сохраняется в переменную csrf скриптом коллекции."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Вход</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Вход</h1>\"));",
+                  "pm.test('есть «name=\"_csrf\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"_csrf\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.2b Вход формой: админ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "formLogin: username/password/_csrf (application/x-www-form-urlencoded). Успех — 302 (не на /login?error) и новая сессия (cookie JSESSIONID меняется: защита от фиксации сессии). Редирект не проходим: Spring вернул бы на последнюю закрытую страницу. Возвращаемся к админу для выдач.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}"
+                },
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('вход успешен (не /login?error)', () => pm.expect(pm.response.headers.get('Location')).to.not.include('error'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "6.2c Каталог после входа (админ)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Страница уже в новой сессии; отсюда скрипт коллекции берёт новый CSRF-токен."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Каталог</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Каталог</h1>\"));",
+                  "pm.test('есть «action=\"/logout\"»', () => pm.expect(pm.response.text()).to.include(\"action=\\\"/logout\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.3 Страница выдач",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/loans",
+            "description": "Форма выдачи (cardNumber, isbn) с hx-post, таблица #loans-table, подписка на STOMP (stomp.umd.min.js)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Выдачи</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Выдачи</h1>\"));",
+                  "pm.test('есть «name=\"cardNumber\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"cardNumber\\\"\"));",
+                  "pm.test('есть «name=\"isbn\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"isbn\\\"\"));",
+                  "pm.test('есть «hx-post=\"/loans\"»', () => pm.expect(pm.response.text()).to.include(\"hx-post=\\\"/loans\\\"\"));",
+                  "pm.test('есть «id=\"loans-table\"»', () => pm.expect(pm.response.text()).to.include(\"id=\\\"loans-table\\\"\"));",
+                  "pm.test('есть «stomp»', () => pm.expect(pm.response.text()).to.include(\"stomp\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.4 Выдача через HTMX → обновлённая таблица",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrf}}"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/loans",
+            "description": "Книга с 1 экземпляром выдаётся читателю: ответ — только таблица + сообщение «выдана … до …» (hx-swap-oob над формой).",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "cardNumber",
+                  "value": "{{readerCard}}"
+                },
+                {
+                  "key": "isbn",
+                  "value": "{{loanIsbn}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «id=\"loans-table\"»', () => pm.expect(pm.response.text()).to.include(\"id=\\\"loans-table\\\"\"));",
+                  "pm.test('есть «выдана»', () => pm.expect(pm.response.text()).to.include(\"выдана\"));",
+                  "pm.test('нет «<html»', () => pm.expect(pm.response.text()).to.not.include(\"<html\"));",
+                  "pm.test('в таблице есть наша книга', () => pm.expect(pm.response.text()).to.include('/books/' + pm.collectionVariables.get('loanIsbn')));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.5 Нет свободных экземпляров → ошибка над формой",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrf}}"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/loans",
+            "description": "Повторная выдача той же книги: бизнес-правило из ЛР 2, текст ошибки в блоке над формой, таблица не меняется. Статус 200 — это фрагмент HTMX.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "cardNumber",
+                  "value": "{{readerCard}}"
+                },
+                {
+                  "key": "isbn",
+                  "value": "{{loanIsbn}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «id=\"loan-message\"»', () => pm.expect(pm.response.text()).to.include(\"id=\\\"loan-message\\\"\"));",
+                  "pm.test('есть «class=\"alert error\"»', () => pm.expect(pm.response.text()).to.include(\"class=\\\"alert error\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.6 Несуществующий читатель → ошибка",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrf}}"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/loans",
+            "description": "Тоже ошибка над формой, а не 500.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "cardNumber",
+                  "value": "R-NOPE"
+                },
+                {
+                  "key": "isbn",
+                  "value": "{{loanIsbn}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «class=\"alert error\"»', () => pm.expect(pm.response.text()).to.include(\"class=\\\"alert error\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.7 Вторая книга читателю (останется у него)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrf}}"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/loans",
+            "description": "Для страницы «Мои книги».",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "cardNumber",
+                  "value": "{{readerCard}}"
+                },
+                {
+                  "key": "isbn",
+                  "value": "{{bookIsbn}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «выдана»', () => pm.expect(pm.response.text()).to.include(\"выдана\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.8 Номер выдачи (API, токен читателя)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/me/loans",
+            "description": "Через API ЛР 6 с Bearer {{readerToken}} находим id выдачи книги loanIsbn — для кнопки «Возврат».",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{readerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const l = pm.response.json().find(x => x.isbn === pm.collectionVariables.get('loanIsbn'));",
+                  "pm.test('выдача найдена', () => pm.expect(l).to.be.an('object'));",
+                  "pm.collectionVariables.set('loanId', l.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.9 Кнопка «Возврат» в строке",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/loans/table",
+            "description": "Фрагмент таблицы: у выдачи кнопка hx-post=/loans/{id}/return."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('кнопка возврата', () => pm.expect(pm.response.text()).to.include('hx-post=\"/loans/' + pm.collectionVariables.get('loanId') + '/return\"'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.10 Возврат через HTMX",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrf}}"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/loans/{{loanId}}/return",
+            "description": "Сообщение «возвращена», строки выдачи в таблице больше нет."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «возвращена»', () => pm.expect(pm.response.text()).to.include(\"возвращена\"));",
+                  "pm.test('строки выдачи нет', () => pm.expect(pm.response.text()).to.not.include('id=\"loan-' + pm.collectionVariables.get('loanId') + '\"'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.11 Повторный возврат → ошибка над формой",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "HX-Request",
+                "value": "true"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrf}}"
+              },
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/loans/{{loanId}}/return",
+            "description": "Выдача уже закрыта."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «class=\"alert error\"»', () => pm.expect(pm.response.text()).to.include(\"class=\\\"alert error\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.12a Страница входа (CSRF для читатель)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "Страница /login. Скрытое поле _csrf сохраняется в переменную csrf скриптом коллекции."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Вход</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Вход</h1>\"));",
+                  "pm.test('есть «name=\"_csrf\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"_csrf\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.12b Вход формой: читатель",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "formLogin: username/password/_csrf (application/x-www-form-urlencoded). Успех — 302 (не на /login?error) и новая сессия (cookie JSESSIONID меняется: защита от фиксации сессии). Редирект не проходим: Spring вернул бы на последнюю закрытую страницу. Смотрим «Мои книги» читателя.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "lab8_{{runId}}"
+                },
+                {
+                  "key": "password",
+                  "value": "Reader12345"
+                },
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('вход успешен (не /login?error)', () => pm.expect(pm.response.headers.get('Location')).to.not.include('error'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "6.12c Каталог после входа (читатель)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Страница уже в новой сессии; отсюда скрипт коллекции берёт новый CSRF-токен."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Каталог</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Каталог</h1>\"));",
+                  "pm.test('есть «action=\"/logout\"»', () => pm.expect(pm.response.text()).to.include(\"action=\\\"/logout\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "6.13 Читатель: «Мои книги» со сроком возврата",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/me/loans",
+            "description": "Книга bookIsbn в списке с датами выдачи и срока возврата."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «Карточка ЛР8»', () => pm.expect(pm.response.text()).to.include(\"Карточка ЛР8\"));",
+                  "pm.test('есть дата срока (ГГГГ-ММ-ДД)', () => pm.expect(pm.response.text()).to.match(/\\d{4}-\\d{2}-\\d{2}/));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Задание 7. Уведомления в реальном времени (WebSocket/STOMP)",
+      "description": "Конечная точка /ws, брокер /topic (WebSocketConfig, @EnableWebSocketMessageBroker). LibraryService публикует LoanChangedEvent, @TransactionalEventListener(AFTER_COMMIT) шлёт его в /topic/loans через SimpMessagingTemplate; страница /loans подписана и перезапрашивает /loans/table. Runner не умеет WebSocket, поэтому здесь проверяются HTTP-стороны. Живую проверку делай в браузере: две вкладки /loans, выдача в одной видна во второй. Ручная проверка в Postman: New → WebSocket, ws://localhost:8088/ws, заголовок Cookie: JSESSIONID=<из cookie>, затем отправить кадры STOMP CONNECT и SUBSCRIBE destination:/topic/loans (каждый кадр заканчивается символом \\u0000). Автотест: WebSocketIntegrationTest.",
+      "item": [
+        {
+          "name": "7.1 /ws для аутентифицированного: нужен Upgrade",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/ws",
+            "description": "С сессией HTTP GET без заголовка Upgrade доходит до обработчика WebSocket и получает 400 «Can \"Upgrade\" only to \"WebSocket\"». Значит, доступ открыт."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test('есть «Upgrade»', () => pm.expect(pm.response.text()).to.include(\"Upgrade\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "7.2 /ws для анонима → редирект на /login",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/ws",
+            "description": "Без сессии (disableCookies) /ws закрыт: веб-цепочка отправляет на вход, рукопожатие не состоится.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('редирект на /login', () => pm.expect(pm.response.headers.get('Location') || '').to.include('/login'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false,
+            "disableCookies": true
+          }
+        },
+        {
+          "name": "7.3 Страница выдач подписана на /topic/loans",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/js/app.js",
+            "description": "js/app.js: STOMP-клиент подключается к /ws, подписывается на /topic/loans и по сообщению делает htmx.ajax на /loans/table.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «/topic/loans»', () => pm.expect(pm.response.text()).to.include(\"/topic/loans\"));",
+                  "pm.test('есть «/loans/table»', () => pm.expect(pm.response.text()).to.include(\"/loans/table\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Дополнительное задание. Личные уведомления",
+      "description": "DueSoonNotifier: ежедневно (app.notifications.due-soon-cron, по умолчанию 09:00) ищет выдачи со сроком через 2 дня и вызывает convertAndSendToUser(username, \"/queue/notifications\", …) — сообщение получает только владелец выдачи. На страницах читателя есть блок #toasts и подписка на /user/queue/notifications. Runner этого не проверит (нужно ждать cron и держать WebSocket); для показа поставь в .env APP_DUE_SOON_CRON=0 * * * * * и открой страницу читателя в браузере. Автотест: DueSoonNotifierTest.",
+      "item": [
+        {
+          "name": "Д.1 Страница читателя содержит блок уведомлений",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/me/loans",
+            "description": "Сессия читателя (6.12): в подвале макета есть <div id=\"toasts\" data-notify> — сюда выводятся всплывающие уведомления."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «id=\"toasts\"»', () => pm.expect(pm.response.text()).to.include(\"id=\\\"toasts\\\"\"));",
+                  "pm.test('есть «data-notify=\"true\"»', () => pm.expect(pm.response.text()).to.include(\"data-notify=\\\"true\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Д.2 Клиент подписан на личную очередь",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/js/app.js",
+            "description": "js/app.js подписывается на /user/queue/notifications — личную очередь пользователя сессии — и показывает toast.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «/user/queue/notifications»', () => pm.expect(pm.response.text()).to.include(\"/user/queue/notifications\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Д.3a Страница входа (CSRF для админ)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "Страница /login. Скрытое поле _csrf сохраняется в переменную csrf скриптом коллекции."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Вход</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Вход</h1>\"));",
+                  "pm.test('есть «name=\"_csrf\"»', () => pm.expect(pm.response.text()).to.include(\"name=\\\"_csrf\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Д.3b Вход формой: админ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/login",
+            "description": "formLogin: username/password/_csrf (application/x-www-form-urlencoded). Успех — 302 (не на /login?error) и новая сессия (cookie JSESSIONID меняется: защита от фиксации сессии). Редирект не проходим: Spring вернул бы на последнюю закрытую страницу. Возвращаем сессию админа.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{adminUsername}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}"
+                },
+                {
+                  "key": "_csrf",
+                  "value": "{{csrf}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 302', () => pm.expect(pm.response.code).to.be.oneOf([302]));",
+                  "pm.test('вход успешен (не /login?error)', () => pm.expect(pm.response.headers.get('Location')).to.not.include('error'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "Д.3c Каталог после входа (админ)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Страница уже в новой сессии; отсюда скрипт коллекции берёт новый CSRF-токен."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('есть «<h1>Каталог</h1>»', () => pm.expect(pm.response.text()).to.include(\"<h1>Каталог</h1>\"));",
+                  "pm.test('есть «action=\"/logout\"»', () => pm.expect(pm.response.text()).to.include(\"action=\\\"/logout\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Д.4 У админа блока уведомлений нет",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/html"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Блок #toasts выводится только для READER (sec:authorize)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('статус 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('нет «id=\"toasts\"»', () => pm.expect(pm.response.text()).to.not.include(\"id=\\\"toasts\\\"\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
